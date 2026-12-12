@@ -1,0 +1,260 @@
+using HospitalManagement.Application.Abstractions.Persistence;
+using HospitalManagement.Application.Abstractions.Persistence.Repositories;
+using HospitalManagement.Application.Features.AppointmentRequests.DTO.Requests;
+using HospitalManagement.Application.Features.AppointmentRequests.DTO.Responses;
+using HospitalManagement.Application.Features.AppointmentRequests.Interfaces;
+using HospitalManagement.Domain.AppointmentRequests.Aggregates;
+using HospitalManagement.Domain.AppointmentRequests.Enums;
+using HospitalManagement.Domain.AppointmentRequests.ValueObjects;
+using HospitalManagement.Domain.UserAccounts.Enums;
+
+namespace HospitalManagement.Application.Features.AppointmentRequests.Services;
+
+internal sealed class AppointmentRequestService(
+    IAuthRepository accounts,
+    IPatientProfileRepository _patientProfileRepository,
+    IAppointmentRequestRepository _appointmentRequestRepository,
+    IPortalSettingsRepository _portalSettingsRepository,
+    IAppointmentPreferenceRepository _appointmentPreferenceRepository,
+    IAppointmentClinicalCatalogueRepository catalogue,
+    ITriageAssessmentRepository assessments,
+    AppointmentRequestOptions options,
+    IUnitOfWork unitOfWork) : IAppointmentRequestService
+{
+    public Task<AppointmentRequestResult<AppointmentRequestWriteResponse>> CreateDraftAsync(
+        Guid accountId, AppointmentRequestInput input, CancellationToken cancellationToken) =>
+        WriteAsync(accountId, null, input, submitting: false, cancellationToken);
+
+    public Task<AppointmentRequestResult<AppointmentRequestWriteResponse>> UpdateDraftAsync(
+        Guid accountId, Guid requestId, AppointmentRequestInput input, CancellationToken cancellationToken) =>
+        WriteAsync(accountId, requestId, input, submitting: false, cancellationToken);
+
+    public Task<AppointmentRequestResult<AppointmentRequestWriteResponse>> SubmitAsync(
+        Guid accountId, Guid? requestId, SubmitAppointmentRequestInput input, CancellationToken cancellationToken) =>
+        WriteAsync(accountId, requestId, input, submitting: true, cancellationToken);
+
+    public async Task<AppointmentRequestResult<IReadOnlyList<AppointmentRequestSummary>>> ListAsync(
+        Guid accountId, CancellationToken cancellationToken)
+    {
+        var (outcome, patientId) = await ResolvePatientAsync(accountId, cancellationToken);
+        if (outcome != AppointmentRequestOutcome.Success) return new(outcome);
+
+        var owned = await _appointmentRequestRepository.ListOwnedAsync(patientId, cancellationToken);
+        var summaries = owned.Select(request => new AppointmentRequestSummary(
+            request.Id, request.Status.ToString(), ReasonLabel(request.VisitDetails.Selections.Reason),
+            request.UpdatedAt, request.SubmittedAt)).ToArray();
+        return new(AppointmentRequestOutcome.Success, summaries);
+    }
+
+    public async Task<AppointmentRequestResult<AppointmentRequestDetails>> GetAsync(
+        Guid accountId, Guid requestId, CancellationToken cancellationToken)
+    {
+        var (outcome, request) = await FindOwnedRequestAsync(accountId, requestId, cancellationToken);
+        return request is null ? new(outcome) : new(outcome, ToDetails(request));
+    }
+
+    public async Task<AppointmentRequestResult<AppointmentRequestStatusResponse>> GetStatusAsync(
+        Guid accountId, Guid requestId, CancellationToken cancellationToken)
+    {
+        var (outcome, request) = await FindOwnedRequestAsync(accountId, requestId, cancellationToken);
+        if (request is null) return new(outcome);
+
+        string? message = null;
+        if (request.Status is AppointmentRequestStatus.PendingManualTriage or AppointmentRequestStatus.AwaitingTriage)
+            message = "Your request is still being processed.";
+        if (request.Status == AppointmentRequestStatus.Referred)
+        {
+            var assessment = await assessments.FindAsync(request.Id, forUpdate: false, cancellationToken);
+            message = assessment?.DecisionHistory.MaxBy(entry => entry.Sequence)?.Attempt?.EmergencyGuidance
+                ?? "A member of staff will contact you.";
+        }
+
+        var status = new AppointmentRequestStatusResponse(
+            request.Id, request.Status.ToString(), request.CreatedAt, request.UpdatedAt, request.SubmittedAt, message);
+        return new(outcome, status);
+    }
+
+    public async Task<AppointmentRequestResult<AppointmentRequestPreferenceOptions>> GetOptionsAsync(
+        Guid accountId, CancellationToken cancellationToken)
+    {
+        var (outcome, _) = await ResolvePatientAsync(accountId, cancellationToken);
+        if (outcome != AppointmentRequestOutcome.Success) return new(outcome);
+
+        return new(AppointmentRequestOutcome.Success, await _appointmentPreferenceRepository.GetOptionsAsync(cancellationToken));
+    }
+
+    public async Task<AppointmentRequestResult<AppointmentCataloguePage>> SearchCatalogueAsync(
+        Guid accountId, string? category, string? search, int page, CancellationToken cancellationToken)
+    {
+        var (outcome, _) = await ResolvePatientAsync(accountId, cancellationToken);
+        if (outcome != AppointmentRequestOutcome.Success) return new(outcome);
+
+        var errors = new Dictionary<string, string[]>();
+        var term = search?.Trim() ?? "";
+        var knownCategory = category is not null &&
+            Enum.GetNames<ClinicalCatalogueCategory>().Contains(category, StringComparer.Ordinal);
+
+        if (!knownCategory) errors["category"] = ["Select a supported catalogue category."];
+        if (page < 1 || page > int.MaxValue / 25) errors["page"] = ["Select a valid page number."];
+        if (term.Length > 100) errors["q"] = ["Use at most 100 characters to search."];
+        if (errors.Count > 0) return new(AppointmentRequestOutcome.Invalid, Errors: errors);
+
+        var parsedCategory = Enum.Parse<ClinicalCatalogueCategory>(category!);
+        var results = await catalogue.SearchAsync(parsedCategory, term, page, cancellationToken);
+        return new(AppointmentRequestOutcome.Success, results);
+    }
+
+    private async Task<(AppointmentRequestOutcome Outcome, AppointmentRequest? Request)> FindOwnedRequestAsync(
+        Guid accountId, Guid requestId, CancellationToken cancellationToken)
+    {
+        var (outcome, patientId) = await ResolvePatientAsync(accountId, cancellationToken);
+        if (outcome != AppointmentRequestOutcome.Success) return (outcome, null);
+
+        var request = await _appointmentRequestRepository.FindOwnedAsync(patientId, requestId, cancellationToken);
+        return request is null
+            ? (AppointmentRequestOutcome.NotFound, null)
+            : (AppointmentRequestOutcome.Success, request);
+    }
+
+    private async Task<AppointmentRequestResult<AppointmentRequestWriteResponse>> WriteAsync(
+        Guid accountId, Guid? requestId, AppointmentRequestInput input, bool submitting,
+        CancellationToken cancellationToken)
+    {
+        var (outcome, patientId) = await ResolvePatientAsync(accountId, cancellationToken);
+        if (outcome != AppointmentRequestOutcome.Success) return new(outcome);
+
+        if (requestId is not { } id)
+        {
+            return await ValidateAndSaveAsync(patientId, null, input, submitting, cancellationToken);
+        }
+
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+        var committed = false;
+        try
+        {
+            var existing = await _appointmentRequestRepository.FindOwnedForUpdateAsync(patientId, id, cancellationToken);
+            if (existing is null) return new(AppointmentRequestOutcome.NotFound);
+            if (existing.Status != AppointmentRequestStatus.Draft) return new(AppointmentRequestOutcome.Conflict);
+
+            var result = await ValidateAndSaveAsync(patientId, existing, input, submitting, cancellationToken);
+            if (result.Outcome == AppointmentRequestOutcome.Success)
+            {
+                await unitOfWork.CommitTransactionAsync(cancellationToken);
+                committed = true;
+            }
+
+            return result;
+        }
+        finally
+        {
+            if (!committed) await unitOfWork.RollbackTransactionAsync(CancellationToken.None);
+        }
+    }
+
+    private async Task<AppointmentRequestResult<AppointmentRequestWriteResponse>> ValidateAndSaveAsync(
+        Guid patientId, AppointmentRequest? existing, AppointmentRequestInput input, bool submitting,
+        CancellationToken cancellationToken)
+    {
+        var settings = options.PortalSettingsId is { } settingsId
+            ? await _portalSettingsRepository.FindByIdAsync(settingsId, cancellationToken)
+            : null;
+        if (settings is null) return new(AppointmentRequestOutcome.SettingsUnavailable);
+        if (!settings.FeatureFlags.OnlineAppointmentRequestsEnabled) return new(AppointmentRequestOutcome.Disabled);
+
+        var entries = await catalogue.FindByIdsAsync(CollectCatalogueIds(input), cancellationToken);
+        var validator = new AppointmentRequestValidation();
+        var values = validator.Validate(input, submitting, settings.SchedulingRules, DateTimeOffset.UtcNow,
+            existing, entries);
+        if (values is null) return new(AppointmentRequestOutcome.Invalid, Errors: validator.Errors);
+
+        var consent = (input.TriageConsentGranted, existing?.TriageConsent) switch
+        {
+            (true, { IsGranted: true } previousConsent) => previousConsent,
+            (true, _) => TriageConsent.Granted(),
+            _ => TriageConsent.NotGranted()
+        };
+
+        var request = existing ?? new AppointmentRequest(patientId, values.Visit, values.Clinical, values.Preferences, consent);
+        if (existing is not null)
+        {
+            request.UpdateDraft(values.Visit, values.Clinical, values.Preferences, consent);
+        }
+
+        if (submitting)
+        {
+            request.Submit();
+            request.StartValidation();
+            request.RecordValidationOutcome(true);
+        }
+
+        if (existing is null) _appointmentRequestRepository.Add(request);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return new(AppointmentRequestOutcome.Success, ToWriteResponse(request));
+    }
+
+    private async Task<(AppointmentRequestOutcome Outcome, Guid PatientId)> ResolvePatientAsync(
+        Guid accountId, CancellationToken cancellationToken)
+    {
+        var account = await accounts.GetByIdAsync(accountId, cancellationToken);
+        if (account is not { IsActive: true, Role: UserRole.Patient })
+        {
+            return (AppointmentRequestOutcome.Forbidden, Guid.Empty);
+        }
+
+        var patient = await _patientProfileRepository.FindByUserAccountIdAsync(accountId, cancellationToken);
+        return patient is null
+            ? (AppointmentRequestOutcome.NotFound, Guid.Empty)
+            : (AppointmentRequestOutcome.Success, patient.Id);
+    }
+
+    private static Guid[] CollectCatalogueIds(AppointmentRequestInput input)
+    {
+        var clinical = input.ClinicalContext;
+        var ids = new HashSet<Guid>(input.VisitDetails?.SymptomSelection?.CatalogueIds ?? Array.Empty<Guid>());
+        if (input.VisitDetails?.ReasonSelection?.CatalogueId is { } reasonId) ids.Add(reasonId);
+        if (clinical?.MedicalHistorySelection?.CatalogueIds is { } history) ids.UnionWith(history);
+        if (clinical?.CurrentMedicationSelection?.CatalogueIds is { } medications) ids.UnionWith(medications);
+        if (clinical?.AllergyReport?.CatalogueIds is { } allergies) ids.UnionWith(allergies);
+        return ids.ToArray();
+    }
+
+    private static AppointmentRequestDetails ToDetails(AppointmentRequest request)
+    {
+        var saved = ToWriteResponse(request);
+        return new(saved.RequestId, saved.Status, saved.CreatedAt, saved.UpdatedAt, saved.SubmittedAt,
+            saved.VisitDetails, new(saved.ClinicalContext.MedicalHistorySelection,
+                saved.ClinicalContext.CurrentMedicationSelection, saved.ClinicalContext.AllergyReport,
+                request.ClinicalContext.PregnancyStatus?.ToString()),
+            saved.AppointmentPreferences, saved.TriageConsentGranted);
+    }
+
+    private static AppointmentRequestWriteResponse ToWriteResponse(AppointmentRequest request)
+    {
+        var visit = request.VisitDetails;
+        var reason = visit.Selections.Reason;
+        var clinical = request.ClinicalContext.Selections;
+        var allergy = clinical.Allergies;
+        var preferred = request.AppointmentPreferences;
+
+        return new(
+            request.Id, request.Status.ToString(), request.CreatedAt, request.UpdatedAt, request.SubmittedAt,
+            new(new(reason.Options.Count == 0 ? null : new AppointmentCatalogueChoice(
+                    reason.Options[0].Id, reason.Options[0].Name), reason.OtherText),
+                ToSelection(visit.Selections.Symptoms), visit.DurationInDays, visit.SymptomOnset,
+                visit.VisitType?.ToString()),
+            new(ToSelection(clinical.MedicalHistory), ToSelection(clinical.CurrentMedications),
+                new(allergy.Status?.ToString(), ToChoices(allergy.Selection), allergy.Selection.OtherText)),
+            new(preferred.EarliestDate, preferred.LatestDate, preferred.PreferredTimeOfDay.ToString(),
+                preferred.PreferredDoctorId, preferred.PreferredFacilityId),
+            request.TriageConsent.IsGranted);
+    }
+
+    private static string ReasonLabel(ClinicalSelection reason) =>
+        reason.Options.Count == 0 ? reason.OtherText! : reason.Options[0].Name;
+
+    private static AppointmentSelectionResponse ToSelection(ClinicalSelection selection) =>
+        new(ToChoices(selection), selection.OtherText);
+
+    private static AppointmentCatalogueChoice[] ToChoices(ClinicalSelection selection) =>
+        selection.Options.Select(option => new AppointmentCatalogueChoice(option.Id, option.Name)).ToArray();
+}

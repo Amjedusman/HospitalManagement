@@ -1,0 +1,158 @@
+
+.publicLayout {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.publicHeader {
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 5%;
+  background: #fff;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.brand {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #2563eb;
+}
+
+.navLinks {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+
+  a {
+    color: #475569;
+    font-size: 0.9rem;
+
+    &:hover {
+      color: #2563eb;
+    }
+  }
+}
+
+.mainContent {
+  flex: 1;
+  width: 100%;
+}
+
+.authLayout {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1rem;
+  background: #f1f5f9;
+}
+
+.authContent {
+  width: 100%;
+  max-width: 460px;
+}
+
+.dashboardLayout {
+  min-height: 100vh;
+  display: flex;
+  background: #f8fafc;
+}
+
+.dashboardSidebar {
+  width: 250px;
+  flex-shrink: 0;
+  padding: 1.5rem 1rem;
+  background: #0f172a;
+  color: #fff;
+}
+
+.sidebarBrand {
+  display: block;
+  margin-bottom: 2rem;
+  padding: 0 0.75rem;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.sidebarNav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+
+  a {
+    padding: 0.75rem;
+    border-radius: 0.5rem;
+    color: #cbd5e1;
+
+    &:hover,
+    &[aria-current='page'] {
+      background: #1e293b;
+      color: #fff;
+    }
+  }
+}
+
+.dashboardMain {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboardHeader {
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  padding: 0 2rem;
+  background: #fff;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.dashboardContent {
+  flex: 1;
+  padding: 2rem;
+}
+
+@media (max-width: 768px) {
+  .dashboardSidebar {
+    width: 190px;
+  }
+
+  .dashboardContent {
+    padding: 1rem;
+  }
+
+  .publicHeader {
+    padding: 0 1rem;
+  }
+
+  .navLinks {
+    gap: 0.75rem;
+  }
+}
+
+@media (max-width: 560px) {
+  .dashboardSidebar {
+    width: 72px;
+    padding: 1rem 0.5rem;
+  }
+
+  .sidebarBrand {
+    overflow: hidden;
+    font-size: 0;
+  }
+
+  .sidebarNav a {
+    overflow: hidden;
+    padding: 0.75rem 0.25rem;
+    text-align: center;
+    font-size: 0.75rem;
+  }
+
+  .dashboardHeader {
+    padding: 0 1rem;
+  }
+}

@@ -1,0 +1,185 @@
+import { useSyncExternalStore } from 'react'
+import { useAuth } from '@/features/auth/hooks/useAuth'
+import { accessTokenStore } from '@/features/auth/services/accessTokenStore'
+import { apiClient, type AccountScopedRequestConfig } from '@/services/api/apiClient'
+import { API_ENDPOINTS } from '@/services/api/apiEndpoints'
+
+export const appointmentRequestsPath = '/patient/appointment-requests'
+
+export const visitTypes = {
+  Consultation: 'Consultation',
+  FollowUp: 'Follow-up',
+  Lab: 'Lab',
+  Immunization: 'Immunization',
+  Procedure: 'Procedure',
+} as const
+
+export const preferredTimes = ['Any', 'Morning', 'Afternoon', 'Evening'] as const
+
+export const pregnancyStatuses = {
+  Pregnant: 'Pregnant',
+  NotPregnant: 'Not pregnant',
+  Unsure: 'Unsure',
+  PreferNotToSay: 'Prefer not to say',
+} as const
+
+export const allergyStatuses = {
+  Reported: 'Report allergies',
+  NoKnownAllergies: 'No known allergies',
+  Unknown: 'Unknown or not sure',
+} as const
+
+export type CatalogueCategory = 'ReasonForVisit' | 'Symptoms' | 'MedicalHistory' | 'CurrentMedications' | 'Allergies'
+export type PregnancyStatus = keyof typeof pregnancyStatuses
+export type AllergyStatus = keyof typeof allergyStatuses
+
+export interface CatalogueChoice {
+  id: string
+  name: string
+}
+
+export interface ClinicalSelection {
+  options: CatalogueChoice[]
+  otherText: string | null
+}
+
+interface CataloguePage {
+  items: (CatalogueChoice & { description: string | null })[]
+  page: number
+  hasMore: boolean
+}
+
+export interface AppointmentRequestInput {
+  visitDetails: {
+    reasonSelection: { option: CatalogueChoice | null; otherText: string | null }
+    symptomSelection: ClinicalSelection
+    durationInDays: number | null
+    symptomOnset: string | null
+    visitType: keyof typeof visitTypes | null
+  }
+  clinicalContext: {
+    medicalHistorySelection: ClinicalSelection
+    currentMedicationSelection: ClinicalSelection
+    allergyReport: ClinicalSelection & { status: AllergyStatus | null }
+    pregnancyStatus: PregnancyStatus | null
+  }
+  appointmentPreferences: {
+    earliestDate: string | null
+    latestDate: string | null
+    preferredTimeOfDay: typeof preferredTimes[number]
+    preferredDoctorId: string | null
+    preferredFacilityId: string | null
+  }
+  triageConsentGranted: boolean
+}
+
+export function selectionText(selection: ClinicalSelection) {
+  return [...selection.options.map((option) => option.name), selection.otherText].filter(Boolean).join(', ') || 'Not provided'
+}
+
+export function allergyText(report: AppointmentRequestInput['clinicalContext']['allergyReport']) {
+  if (report.status === 'Reported') return selectionText(report)
+  return report.status ? allergyStatuses[report.status] : 'Unanswered'
+}
+
+function selectionInput(selection: ClinicalSelection) {
+  return { catalogueIds: selection.options.map((option) => option.id), otherText: selection.otherText }
+}
+
+function payload(input: AppointmentRequestInput) {
+  const { visitDetails, clinicalContext } = input
+  return {
+    ...input,
+    visitDetails: {
+      ...visitDetails,
+      reasonSelection: {
+        catalogueId: visitDetails.reasonSelection.option?.id ?? null,
+        otherText: visitDetails.reasonSelection.otherText,
+      },
+      symptomSelection: selectionInput(visitDetails.symptomSelection),
+    },
+    clinicalContext: {
+      medicalHistorySelection: selectionInput(clinicalContext.medicalHistorySelection),
+      currentMedicationSelection: selectionInput(clinicalContext.currentMedicationSelection),
+      allergyReport: { status: clinicalContext.allergyReport.status, ...selectionInput(clinicalContext.allergyReport) },
+      pregnancyStatus: clinicalContext.pregnancyStatus,
+    },
+  }
+}
+
+export interface AppointmentRequestStatus {
+  requestId: string
+  status: string
+  createdAt: string
+  updatedAt: string
+  submittedAt: string | null
+}
+
+export interface AppointmentRequestDetails extends AppointmentRequestInput, AppointmentRequestStatus {}
+
+export interface AppointmentRequestSummary extends Omit<AppointmentRequestStatus, 'createdAt'> {
+  reasonForVisit: string
+}
+
+export interface PreferenceOption {
+  id: string
+  name: string
+}
+
+export interface PreferenceOptions {
+  doctors: PreferenceOption[]
+  facilities: PreferenceOption[]
+}
+
+export function useAppointmentAccountId() {
+  const { user } = useAuth()
+  const activeAccountId = useSyncExternalStore(accessTokenStore.subscribe, accessTokenStore.getAccountId)
+  return user?.userId === activeAccountId ? activeAccountId : null
+}
+
+export const appointmentRequestsKey = (accountId: string) => ['appointment-requests', accountId] as const
+
+function config(expectedAccountId: string, signal: AbortSignal): AccountScopedRequestConfig {
+  return { expectedAccountId, signal }
+}
+
+const endpoints = API_ENDPOINTS.appointmentRequests
+
+export const appointmentRequestService = {
+  async list(accountId: string, signal: AbortSignal) {
+    const response = await apiClient.get<AppointmentRequestSummary[]>(endpoints.mine, config(accountId, signal))
+    return response.data
+  },
+  async get(accountId: string, requestId: string, signal: AbortSignal) {
+    const response = await apiClient.get<AppointmentRequestDetails>(endpoints.detail(requestId), config(accountId, signal))
+    return response.data
+  },
+  async status(accountId: string, requestId: string, signal: AbortSignal) {
+    const response = await apiClient.get<AppointmentRequestStatus>(endpoints.status(requestId), config(accountId, signal))
+    return response.data
+  },
+  async options(accountId: string, signal: AbortSignal) {
+    const response = await apiClient.get<PreferenceOptions>(endpoints.options, config(accountId, signal))
+    return response.data
+  },
+  async catalogue(accountId: string, category: CatalogueCategory, q: string, page: number, signal: AbortSignal) {
+    const response = await apiClient.get<CataloguePage>(endpoints.catalogues, {
+      ...config(accountId, signal), params: { category, q, page },
+    })
+    return response.data
+  },
+  async saveDraft(accountId: string, requestId: string | undefined, input: AppointmentRequestInput, signal: AbortSignal) {
+    const response = requestId
+      ? await apiClient.put<AppointmentRequestStatus>(endpoints.draft(requestId), payload(input), config(accountId, signal))
+      : await apiClient.post<AppointmentRequestStatus>(endpoints.drafts, payload(input), config(accountId, signal))
+    return response.data
+  },
+  async submit(accountId: string, requestId: string | undefined, input: AppointmentRequestInput, accuracyConfirmed: boolean, signal: AbortSignal) {
+    const response = await apiClient.post<AppointmentRequestStatus>(
+      requestId ? endpoints.submitDraft(requestId) : endpoints.root,
+      { ...payload(input), accuracyConfirmed },
+      config(accountId, signal),
+    )
+    return response.data
+  },
+}

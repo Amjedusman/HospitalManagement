@@ -1,0 +1,8 @@
+namespace HospitalManagement.Domain.Scheduling.Availability.Enums;
+
+public enum AvailabilityResourceType
+{
+    Doctor,
+    Nurse,
+    Room
+}

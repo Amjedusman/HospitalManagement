@@ -1,0 +1,271 @@
+# Hospital Management Project — Progress So Far
+
+**Updated:** 2026-12-11
+
+**Architecture:** Single bounded context using Clean Architecture and Domain-Driven Design (DDD)  
+**Backend:** ASP.NET Core on .NET 10, EF Core, and PostgreSQL  
+**Frontend:** React 19, TypeScript, and Vite
+
+## Project status
+
+The backend implements authentication and role-restricted registration for Patient, Doctor, Nurse, StaffMember, and Administrator. The frontend supports sign-in, sign-out, session restoration, and role-based navigation. The Patient dashboard links to self-service profile management and appointment requests. Appointment intake validates structured clinical inputs and advances successful submissions to `AwaitingTriage`.
+
+Day 1 Tasks 1.1–1.3 are complete. Task 1.4 is implemented, and the developer confirmed autocomplete works. Task 2.1 provides standalone FastAPI inference. Task 2.2 adds .NET orchestration, audit persistence, and an owner-only retry operation. Live triage defaults to disabled. The [original requirements](../requirements/PatientPortalRequirement.md) describe business scope. The [approved architecture decisions](../architecture/Architecture_Decisions.md) govern design.
+
+## Backend architecture
+
+The [backend solution](../../backend/HospitalManagement.sln) contains four production projects. The project references define the dependency direction.
+
+| Layer | Project references | Responsibility |
+| --- | --- | --- |
+| [Domain](../../backend/src/HospitalManagement.Domain/) | None | Models hospital concepts and enforces business invariants through aggregates, entities, value objects, and domain policies. |
+| [Application](../../backend/src/HospitalManagement.Application/) | Domain | Defines use cases, request and response DTOs, service interfaces, and persistence and security contracts. |
+| [Infrastructure](../../backend/src/HospitalManagement.Infrastructure/) | Application, Domain | Implements those contracts using EF Core, PostgreSQL, password hashing, and token generation. |
+| [API](../../backend/src/HospitalManagement.API/) | Application, Infrastructure | Hosts HTTP controllers, authenticates requests, applies role policies, and wires the concrete dependencies. |
+
+A registration request enters through a controller, which calls an Application service interface. The service builds Domain objects and saves them through Application repository and unit-of-work contracts. Infrastructure implements those contracts, and the API composition root supplies the implementations at startup. The React frontend accesses the backend through HTTP.
+
+## Domain layer
+
+The model uses aggregate methods and policy classes to govern business state changes. Entities within aggregates carry identity, and value objects represent concepts such as patient demographics, email, money, and scheduling details. Relationships between aggregates are typically expressed through identifiers. The Domain project has no project or framework package references.
+
+| Area | Modeled concepts and behavior |
+| --- | --- |
+| Identity and people | `UserAccount`, `Patient`, `Administrator`, `Doctor`, `Nurse`, and `StaffMember`. Includes account activation, staff action policies, professional qualifications and specialties, and patient contact and demographic value objects. |
+| Appointment requests and appointments | `AppointmentRequest` and `Appointment`. Includes visit details, clinical context, triage consent, preferences, proposals, schedules, and status transition rules. |
+| Scheduling resources | `Facility`, `Room`, and `Availability`. Includes facility location and contact data, room requirements, availability periods, and a scheduling conflict policy. |
+| Triage | `TriageAssessment` owns `TriageDecisionHistory`. The model contains emergency evaluation, emergency symptom rules, and a triage decision policy. |
+| Clinical records | `ClinicalRecord` owns `ClinicalNote` entries and includes `VitalSigns` and record finalization rules. |
+| Billing and payments | `Invoice` owns `InvoiceLineItem` entries. `Payment` owns `Refund` entries. The model includes `Money`, invoice balance rules, and payment amount rules. |
+| Insurance | `InsurancePolicy` models coverage and owns `InsuranceVerification` entries. |
+| Medications and refills | `Medication` models dosage and refill eligibility. `RefillRequest` models the refill workflow and valid status transitions. |
+| Communication and documents | `MessageThread` owns `Message` entries and controls thread and message state. `PatientDocument` models document metadata and lifecycle. |
+| Notifications and reminders | `Notification` and `Reminder` model delivery and scheduling state, respectively. |
+| Portal configuration | `PortalSettings` owns branding, feature flags, and portal scheduling rules. |
+
+The [UserAccount model](../../backend/src/HospitalManagement.Domain/UserAccounts/Aggregates/UserAccount.cs) still carries a non-root comment. The approved model defines `UserAccount` as an Aggregate Root. The current implementation uses dedicated account persistence and links patient and workforce profiles through `UserAccountId`. The [DDD model](../architecture/DDD_DomainModel.md) records the discrepancy without changing account behavior.
+
+## Application layer
+
+[Application features](../../backend/src/HospitalManagement.Application/Features/) currently cover authentication, registration, patient self-service profiles, and patient appointment requests through pre-triage validation. Each registration slice has a request DTO, a response DTO, a service interface, and a service implementation. The [Application abstractions](../../backend/src/HospitalManagement.Application/Abstractions/) define repository, unit-of-work, password hashing, JWT generation, and refresh-token contracts.
+
+- **Registration.** `CreatePatientService`, `CreateDoctorService`, `CreateNurseService`, `CreateStaffMemberService`, and `CreateAdministratorService` create a `UserAccount` with the assigned role and a hashed password, save it, then construct and save the corresponding profile. Both writes run in one `IUnitOfWork` transaction. The response returns the new identifiers and profile details. Patient registration supports an optional address and emergency contact.
+- **Patient profile.** `PatientProfileService` resolves the tracked Patient through `IPatientProfileRepository` using the authenticated account ID. It builds existing value objects, applies the aggregate's update methods, and saves through `IUnitOfWork`. The login email and healthcare contact email are separate.
+- **Login.** `AuthService` looks up the account by email, checks that it is active, verifies the password, and issues a JWT access token and a refresh token. Each login creates a separate session identified by a token family.
+- **Refresh.** The service validates the stored refresh-token record and the account, rotates the token under a transaction-scoped PostgreSQL lock for its family, and preserves the session ID in the new access token. It revokes the active family on reuse or when the account is inactive.
+- **Logout.** `AuthService.LogoutAsync` resolves the session family from the cookie token, including a token that has already rotated, takes the same family lock as refresh, and revokes the active refresh tokens for that session.
+
+The existing pattern for extending the backend is to add operations to the resource's controller, place the DTOs and use-case service in its Application feature, and implement any required persistence contracts in Infrastructure. For example, a future patient list would start at `PatientsController` and use a patient query service and a repository read operation.
+
+## API layer
+
+[Program.cs](../../backend/src/HospitalManagement.API/Program.cs) composes the layers, configures HTTPS redirection and credentialed CORS for origins listed in `Frontend:AllowedOrigins`, and sets up JWT bearer authentication and role-based authorization. It validates JWT issuer, audience, signature, and lifetime. For authenticated requests, it also checks the `sid` claim against an active refresh-token family in PostgreSQL, so access tokens from a revoked session are rejected before their own expiry. Development exposes OpenAPI at `/openapi/v1.json`, Scalar at `/scalar`, and Swagger UI at `/swagger`.
+
+| Method and route | Access | Current behavior |
+| --- | --- | --- |
+| `POST /api/auth/login` | Anonymous with a trusted `Origin` | Verifies email and password, then returns access-token and user fields and sets the refresh cookie. |
+| `POST /api/auth/refresh` | Anonymous with a trusted `Origin` | Reads the refresh cookie, rotates the token, and returns a new access token while replacing the cookie. |
+| `POST /api/auth/logout` | Anonymous with a trusted `Origin` | Revokes the session family when the cookie identifies one, clears the cookie, and returns `204`. |
+| `GET /api/auth/me` | Authenticated | Returns the account ID, email, and role from JWT claims. |
+| `POST /api/patients` | `Administrator` or `StaffMember` | Registers a patient and returns `201`. |
+| `GET /api/patients/me` | `Patient` | Reads the profile linked to the authenticated account. |
+| `PUT /api/patients/me` | `Patient` | Replaces editable profile fields and returns the updated profile. |
+| `POST /api/doctors` | `Administrator` | Registers a doctor and returns `201`. |
+| `POST /api/nurses` | `Administrator` | Registers a nurse and returns `201`. |
+| `POST /api/staff-members` | `Administrator` | Registers a staff member and returns `201`. |
+| `POST /api/administrators` | `Administrator` | Registers an administrator and returns `201`. |
+| `GET /api/administrators/admin-test` | `Administrator` | Checks administrator authorization. |
+
+[AuthController](../../backend/src/HospitalManagement.API/Controllers/AuthController.cs) requires a configured origin on login, refresh, and logout. It sends the refresh token in `__Secure-HM.RefreshToken`, an `HttpOnly`, `Secure`, `SameSite=None` cookie scoped to `/api/auth`. Refresh and logout read the cookie directly. Login and refresh JSON contain access-token metadata and the account ID, email, and role.
+
+Centralized ProblemDetails maps validation errors to `400`, duplicate account email to `409`, domain rule violations to `422`, and unexpected failures to sanitized `500` responses with server-side logging. The `Location` headers identify resource URLs whose matching `GET` actions are pending.
+
+## Infrastructure layer
+
+- [HospitalManagementDbContext](../../backend/src/HospitalManagement.Infrastructure/Persistence/Context/HospitalManagementDbContext.cs) uses EF Core with the Npgsql provider and loads entity configurations from the assembly. The mappings cover the modeled aggregates and refresh-token records, with owned types, value converters, relationships, and indexes as required by the model.
+- [Dependency injection](../../backend/src/HospitalManagement.Infrastructure/DependencyInjection.cs) registers EF repositories for account and profile creation, account lookup, refresh-token persistence, and the EF implementation of `IUnitOfWork`. Registration repositories add records. `PatientProfileRepository` supports tracked lookup by `UserAccountId` for self-service. Broader care workflows still need dedicated repository operations.
+- Passwords use ASP.NET Core Identity's password hasher. The JWT generator signs access tokens with HMAC-SHA256. The refresh-token generator creates opaque random credentials, and `RefreshTokens` persists SHA-256 hashes, family IDs, expiry, revocation, and replacement metadata. The repository supports hash lookups, conditional token revocation for rotation, family revocation, and active-session checks.
+
+### Database migrations
+
+| Migration | Change |
+| --- | --- |
+| `20261130124500_InitialPersistenceModel` | Created the initial PostgreSQL persistence model. |
+| `20261201081836_MakeUserAccountEmailUnique` | Added a unique index for account email. |
+| `20261201093103_MakePatientAddressNotRequired` | Made the patient address optional. |
+| `20261203165939_AddRefreshTokens` | Added persisted refresh-token sessions, a unique token-hash index, and indexes for account and family lookups. |
+| `20261208142000_WidenPatientContactAddress` | Changed the nullable `Patients.ContactAddress` column to PostgreSQL `text` so serialized addresses fit the existing domain limits. |
+| `20261209120000_AddAppointmentRequestVisitType` | Adds nullable `AppointmentRequests.VisitDetails_VisitType` with no default or backfill. Apply manually. |
+
+API startup expects `ConnectionStrings:HospitalManagementConnection`, `Jwt:Issuer`, `Jwt:Audience`, and `Jwt:SecretKey`. Configure `Frontend:AllowedOrigins` for deployment. In Development, the API defaults to `http://localhost:5173` when no origins are configured. The signing key must be at least 32 bytes. The configured token lifetimes are 15 minutes for access tokens and seven days for refresh tokens. The HTTPS launch profile uses `https://localhost:7021`, which matches [frontend/.env.example](../../frontend/.env.example). The allowed origins must include the frontend's actual scheme, host, and port for browser authentication to work.
+
+## Frontend
+
+[frontend/src](../../frontend/src/) is organized into app layouts, providers and routing, feature folders, a shared API client, and Sass styles. React Router handles public, login, protected, unauthorized, and not-found routes. The app registers TanStack Query and an authentication provider.
+
+- **Login and navigation.** The login form submits email and password, shows submission and error states, and redirects to the originally requested route when available or to the signed-in user's dashboard. Route guards redirect unauthenticated users to login and role mismatches to `/unauthorized`.
+- **Session handling.** The frontend holds the access token in memory and attaches it as a bearer token through Axios. It sends requests with credentials so the browser can handle the refresh cookie. Startup attempts to restore the session through `/api/auth/refresh`. A `401` from a protected API call can trigger a shared refresh request and one retry of the original call.
+- **Logout.** The dashboard waits for an in-flight refresh, prevents new refresh attempts during logout, and calls `POST /api/auth/logout`. The frontend clears its local user and token state and navigates to `/login` even if the request fails. Server-side revocation and cookie clearing depend on the request succeeding.
+- **API integration.** `VITE_API_BASE_URL` is required and validated as a URL. The shared client normalizes errors and defines endpoint paths for the current API. Registration forms and frontend registration services are pending.
+
+| Role | Dashboard route | Current UI |
+| --- | --- | --- |
+| Administrator | `/admin/dashboard` | Welcome page |
+| Doctor | `/doctor/dashboard` | Welcome page |
+| Nurse | `/nurse/dashboard` | Welcome page |
+| Staff member | `/staff/dashboard` | Welcome page |
+| Patient | `/patient/dashboard` | Links to the profile, appointment-request history, and new request wizard |
+
+The dashboard's shared navigation points to `/dashboard`. The router currently defines only the role-specific dashboard paths, so that link reaches the not-found page.
+
+## Day 1 Task 1.1 — Backend Foundation and Integration Audit
+
+**Status:** Complete. Browser-level cookie and logout verification is pending.
+
+The verification results below are historical. This documentation review used source inspection.
+
+- Centralized ASP.NET Core ProblemDetails is wired for API failures. Existing domain exceptions inherit a common `DomainException` and map to `422`. Invalid input maps to `400`, duplicate account email to `409`, and unexpected errors return sanitized `500` responses and are logged.
+- Live API checks against an isolated PostgreSQL instance verified JWT login, current user and role authorization for Patient, Doctor, Nurse, StaffMember, and Administrator. Refresh checks covered rotation, expiration, and replay revocation. Logout checks covered cookie clearing, family revocation, and five concurrent refresh/logout runs.
+- The historical audit verified credentialed development CORS. Task 2.2 gives `PythonService:BaseUrl` a configured HTTP client. The checked-in value is blank.
+- All four EF Core migrations present at the time applied in the isolated database. Task 1.1 required zero new migrations.
+- `dotnet restore` passed. Release build passed with **0 warnings and 0 errors**. `dotnet test` passed the one existing placeholder test.
+- Frontend production build and lint for changed files passed. Full frontend lint reports two existing errors in [AuthContext.tsx](../../frontend/src/features/auth/context/AuthContext.tsx). HTTP API checks covered the cookie headers and revocation. An actual browser cookie and logout session remains unverified.
+
+## Day 1 Task 1.2 — Patient Profile Management
+
+**Status:** Complete. The PostgreSQL, browser, build, and lint results below are historical.
+
+- `GET /api/patients/me` and `PUT /api/patients/me` return demographics, healthcare contact information, optional address, and optional emergency contact. `PUT` replaces the editable fields. Omitting an optional object or sending `null` clears it. Successful responses use `200` and return `null` for missing optional sections.
+- Both actions require the Patient role and derive ownership from the mapped JWT name-identifier claim. A missing profile returns `404`. Invalid input and authorization failures use ProblemDetails. The update rejects unknown properties, including supplied patient and account IDs.
+- The Application Service reuses `UpdateDemographics`, `UpdateContactInformation`, `UpdateEmergencyContact`, and `RemoveEmergencyContact`. The repository resolves the tracked aggregate by `UserAccountId`. The address migration preserves existing JSON and changes only the column type. A downgrade requires serialized addresses to fit the former 1,000-character limit.
+- The protected profile page uses the shared Axios client and account-scoped TanStack Query caching. It supports editing, Save, Cancel, validation feedback, retry, and success feedback. Scoped profile requests check the account before a refresh retry.
+- Isolated PostgreSQL checks verified migration of existing profiles, two-patient isolation, role denials, missing records, invalid input with no partial writes, a Unicode address larger than the old limit, optional-field clearing, persistence, and unchanged login email.
+- Chrome checks on the isolated app verified dashboard navigation, profile display, editing and save, persistence after reload, phone validation feedback, Cancel restoring saved values, account switching, and the missing-profile error and retry. Transient loading and saving indicators were not separately tested under throttled conditions.
+- `dotnet restore` passed. The Release build passed with 0 warnings and 0 errors. `dotnet test` passed the existing single placeholder test. The frontend production build passed. Full frontend lint still reports the two existing errors in `AuthContext.tsx`.
+- Profile change history remains deferred. Administrative access to another patient's profile is outside this task.
+
+### Root URL role-based redirection
+
+- The root route waits for authentication initialization. It redirects authenticated users to the existing dashboard for their role and preserves the public landing page for signed-out users. Unsupported roles go to the existing unauthorized page.
+- The redirect replaces the root history entry. It uses the same role mapping as sign-in.
+- Implementation is complete. Manual verification is pending. The browser must be able to reach the running frontend before root routing can take effect.
+
+## Day 1 Task 1.3 — Patient Appointment Request Workflow
+
+**Status:** Complete. The developer confirmed the workflow works. Detailed post-refactor regression coverage remains unconfirmed.
+
+The Patient dashboard links to the history and wizard at `/patient/appointment-requests`. Patients can save, resume, and submit drafts, open details, and refresh the current status. The wizard uses the existing role guard, Axios client, and account-scoped TanStack Query data. It preserves fields between steps, shows grouped validation errors, and displays the server-issued reference after a save or submission.
+
+All endpoints below are under `/api/appointment-requests`. The Application Service uses the mapped JWT account ID, checks the current account is active with the Patient role, and resolves the linked Patient. Every individual lookup is scoped to the resulting patient ID.
+
+| Method and path | Success |
+| --- | --- |
+| `POST /drafts` | `201` with the saved draft, reference, and `Draft` status. |
+| `PUT /{requestId}/draft` | `200` with the updated owned draft. |
+| `POST /` | `201` with the submitted request and `AwaitingTriage`. |
+| `POST /{requestId}/submit` | `200` with the same owned reference and `AwaitingTriage`. |
+| `GET /me` | `200` with the patient's summaries, newest updated first. |
+| `GET /{requestId}` and `GET /{requestId}/status` | `200` with owned details or reference, status, and timestamps. |
+| `GET /options` | `200` with doctor and facility IDs and names. |
+
+The Appointment Request Service reuses `IAuthRepository` and `IPatientProfileRepository`. The appointment request repository provides add, owned history and detail reads, and a tracked write lookup under a PostgreSQL transaction-scoped advisory lock. The read-only `IPortalSettingsRepository` loads the configured row. The preference repository supplies names and IDs without checking availability. The service uses `UpdateDraft`, `Submit`, `StartValidation`, and `RecordValidationOutcome(true)` and saves through `IUnitOfWork`.
+
+Successful submission commits `Draft → Submitted → UnderValidation → AwaitingTriage`. Task 2.2 can start triage after the commit.
+
+The four writes require the configured settings row and enabled online requests. Disabled writes return `403` with `appointment_requests_disabled`. Missing, invalid, or unresolved settings configuration returns `503` with `appointment_request_settings_unavailable`. Read endpoints remain available to eligible patients. Unauthorized access returns `401` or `403`, an absent or unowned request returns `404`, and attempting to write an owned request that is no longer a draft returns `409`.
+
+Drafts require reason and symptoms. Submission adds a recognized string visit type, earliest date, consent, and transient accuracy confirmation. Optional latest dates are validated alongside earliest dates against the UTC booking interval. Well-formed inputs with validation errors receive field-keyed `400` ValidationProblemDetails. Invalid direct submissions create no row. Invalid draft submissions preserve the saved draft.
+
+### Manual setup and verification
+
+These steps describe the original Task 1.3 setup with triage disabled. For the current structured form, use the Task 1.4 migration and catalogue prerequisites below.
+
+1. Apply `20261209120000_AddAppointmentRequestVisitType` manually in the local environment. The nullable column has no default or data backfill. Confirm older requests remain readable with an unset visit type.
+2. Create the complete local PortalSettings row matching `AppointmentRequests:PortalSettingsId`. The current development GUID is `8f31a6d2-5c74-4b91-9e20-6a2d4f8b1c35`. Enable `OnlineAppointmentRequestsEnabled` and use known values for minimum lead time and maximum advance booking days. No settings are seeded automatically.
+3. Use two active Patients with linked profiles, a non-Patient role, and an inactive Patient with a still-valid session. Verify draft save and resume, new and saved-draft submission, status after reload, ownership denials, and one successful concurrent submission per draft.
+4. Check missing or disabled settings, grouped field errors, missing consent or accuracy confirmation, and UTC date boundaries. Check that invalid input produces no successful write. Exercise wizard navigation, pending submission controls, error messages, and retry in the browser.
+5. Confirm a valid request ends at `AwaitingTriage` without triage timestamps, assessments, external inference calls, resource proposals, reservations, appointments, or notifications.
+
+The Task 1.3 readability refactor replaces the controller execution and Application read-mapping callbacks with direct methods. The controller's Patient role guard is restored alongside the existing active-account and ownership checks. Authorization middleware can now reject a request before body validation. The feature-level options and result contracts retain their original placement and behavior.
+
+At the end of Task 1.3, pregnancy, nurse and room preferences, required resources, durable accuracy confirmation, and structured clinical contradictions were deferred. Medication entries still used free text at that stage. Task 1.4 records the later clinical input changes.
+
+## Day 1 Task 1.4 — Structured Appointment Request Inputs
+
+**Status:** Implemented and source-reviewed. The developer confirmed autocomplete works. Broader browser and API regression coverage, builds, tests, and migration application in the target database remain unconfirmed.
+
+- The existing create-draft, update-draft, direct-submit, and draft-submit routes now accept the complete structured form. They reject obsolete free-text properties. A valid update replaces all submitted values. Invalid draft updates and submissions preserve the persisted draft. The existing Patient role, active linked account, ownership checks, PortalSettings checks, UTC booking rules, advisory lock, Unit of Work, and pre-triage lifecycle remain in use.
+- Reason for Visit accepts one catalogue item or an Other description. Symptoms, Medical History, Current Medications, and Allergies support multiple selections and Other text where allowed. Only a `Reported` allergy status accepts allergy selections or Other text. Pregnancy status is optional. The Application Service resolves catalogue IDs and groups validation errors before mutation. The wizard restores the saved form from detail responses.
+- `GET /api/appointment-requests/catalogues?category=Symptoms&q=cough&page=1` returns an eligible Patient a page with `items`, `page`, and `hasMore`. Each item has an ID, display name, and optional description. History retains a derived reason label. The owned detail response includes pregnancy status, and the status response omits clinical fields.
+- `20261210120000_StructureAppointmentClinicalInputs` adds the PostgreSQL catalogue table, two required version 1 JSONB snapshots, and nullable pregnancy. The catalogue enforces uniqueness by category and normalized canonical name. The snapshots preserve each selected item's ID, canonical name, and display name. This migration removes five superseded text columns and requires an empty appointment request table for both upgrade and downgrade. Target migration history and the empty-table precondition need manual confirmation.
+- The current checkout has no catalogue seed fixture. Search returns active PostgreSQL catalogue entries when the target environment has populated them. Production catalogue content awaits clinical review.
+- Pregnancy and Other text are outside the current FastAPI input contract. Submission commits at `AwaitingTriage` before any Task 2.2 processing.
+
+With triage disabled, exercise searches and paging, all five Other fields, duplicates and wrong-category IDs, complete draft replacement and explicit clearing, all allergy states, optional pregnancy, renamed and inactive catalogue entries, owned and unowned reads, invalid and concurrent submissions, and the existing settings, consent, and booking-window rules. Check the reference and status in history and details after reloading. Confirm there is no inference, triage assessment, or reservation.
+
+### Clinical catalogue autocomplete
+
+Implemented the autocomplete for all five clinical catalogue fields. The picker searches as the patient types, uses the existing account-scoped catalogue API, and keeps selected choices visible as removable chips. The reason picker closes and clears its search after selection. The multi-select pickers keep their current search open. The existing form still owns selections, Other text, and allergy-status rules.
+
+The developer confirmed that autocomplete works. Build, lint, and broader browser regression results remain unconfirmed.
+
+## Day 2 Task 2.1 — Standalone Python ML Inference API
+
+**Status:** Implemented in the standalone [FastAPI project](../../patient-triage-fastapi/README.md). The developer reported successful manual API interactions, including a prediction. This review inspected the source and local metadata. The included `tests/test_api.py` suite was not run.
+
+FastAPI loads the fitted `RandomForestRegressor` pipeline at startup, checks the artifact metadata and scikit-learn version, validates inference requests, and converts input lists to the training representation before prediction. The local `artifacts/` directory contains `model_metadata.json`, `triage_random_forest.joblib`, and `triage_preprocessing.py`. The repository ignores the directory, so a fresh checkout needs the artifacts supplied separately.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /health` | Reports process liveness. |
+| `GET /ready` | Reports model readiness and returns `503` if the model is unavailable. |
+| `GET /v1/models` | Returns model identity, target, contract version, and load status. |
+| `POST /v1/triage/predict` | Validates and scores one request. Invalid input returns `422`, an unavailable model returns `503`, and an unexpected prediction failure returns `500`. |
+
+The prediction request requires a UUID `request_id`, the literal `contract_version` value `"1.0"`, and `features`. The request and feature schemas reject extra fields.
+
+| Features | Current constraints |
+| --- | --- |
+| `age`, `symptom_duration_days` | Required integers in the inclusive ranges 0–120 and 0–36,500, respectively. |
+| `reason_for_visit_code`, `allergy_status` | Required arrays with exactly one code each. The model receives each as a scalar. |
+| `symptom_codes`, `chronic_conditions`, `current_medications`, `allergies` | Arrays with limits of 50, 50, 100, and 50 codes, respectively. Omitted or null values become empty arrays. |
+| `visit_type` | Required scalar code. |
+
+Codes are 1–100 characters using ASCII letters, digits, underscores, or hyphens. These schema checks validate code format. Future .NET integration owns mapping persisted selections to the exact model vocabulary.
+
+The success response echoes `request_id` and returns `urgency_score`, `model_id`, `model_version`, `inference_status`, and `latency_ms`. The current model is `patient-triage-rf` version `1.0.0`, and the success status is `success`. The approved score range is 0–100. The current response schema enforces the lower bound and has no upper-bound constraint.
+
+The model was trained on synthetic educational data. Local metadata names `patient_triage_synthetic_dataset.csv` and records 9,600 training and 2,400 test records. The reported prediction demonstrates that the API and model executed in the developer's environment. Clinical validity, safety, and generalization to real patients remain unestablished.
+
+## Day 2 Task 2.2 — .NET and FastAPI Integration
+
+**Status:** Implemented with live triage disabled by default. PostgreSQL migration application, real FastAPI interoperability, and end-to-end behavior remain pending developer verification.
+
+**Automated verification.** The .NET Release build succeeded and all 26 tests passed, including 25 triage tests. The triage suite exercised the synthetic HTTP contract, score boundaries, emergency bypass, free-text and model-version blocks, timeout and retry, stale-attempt protection, EF history insertion tracking, and migration snapshot consistency without opening a database connection. The build emitted NuGet warnings `NU1903` and `NU1510` and VS Code project-data cache warnings from the sandbox.
+
+- Both submission routes commit at `AwaitingTriage` before the API starts one inline attempt in a fresh DI scope. Patients can use `POST /api/appointment-requests/{requestId}/triage` for an eligible request they own. Client cancellation or shutdown can leave a committed request eligible for retry. Inline dispatch provides no delivery guarantee across a process stop. The public status provides a processing message while pending and approved guidance for deterministic emergency referrals.
+- The Application service builds the Task 2.1 contract from stored catalogue IDs and approved category mappings. Infrastructure checks `GET /v1/models` for the reviewed model, then posts the typed payload to `/v1/triage/predict`. An opaque UUID identifies each prediction. The configured timeout covers model discovery, prediction, and response reading. The client validates the correlation, score, latency, success status, and model metadata. Technical diagnostics omit request and response bodies.
+- Deterministic emergency rules match exact persisted symptom catalogue IDs and skip Python. Symptom Other text requires clinical review even when catalogue selections are present. Catalogue matching cannot evaluate free-text-only emergency symptoms. Any unsupported Other text, unmapped value, missing required input, or invalid clinical configuration blocks automatic inference and leaves the request pending. Transient failures can be explicitly retried. Unchanged clinical blockers avoid repeat prediction calls.
+- Policy `appointment-triage` version `1.0` maps `[0, 30)` to Routine, `[30, 61)` to Soon, and `[61, 100]` to clinical referral. Model-based decisions have no urgency band. A deterministic emergency match alone produces the Emergency band. See the [approved integration decisions](../architecture/Architecture_Decisions.md).
+- `20261211120000_PersistTriageAttempts` extends the existing assessment and owned history. Attempts retain sequence, outcome, evaluation time, policy and mapping versions, reviewed model evidence, inference contract and correlation, eligible de-identified inputs, and applicable inference or emergency data. PostgreSQL `xmin`, the existing advisory lock, and the latest history sequence guard both emergency and model-based commits. The migration requires resolution of any legacy duplicate assessments, and a downgrade stops if recorded attempts would be lost.
+
+**Configuration.** Set `PythonService:BaseUrl` and `PythonService:TimeoutSeconds` externally. Enable live triage only after supplying reviewed catalogue and enum mappings, emergency rules and patient guidance, and compatible model ID, version, and review evidence under `Triage`. Clinical settings load at startup. Update the mapping or evidence version and restart after resolving a model compatibility block. The checked-in setting is disabled. The [synthetic mapping fixture](../../backend/tests/HospitalManagement.Triage.Tests/Fixtures/triage.synthetic.json) is suitable only for Development with the synthetic test transport. Python connectivity alone is insufficient.
+
+**Developer verification checklist**
+
+1. Use a disposable PostgreSQL environment with an existing migration baseline or a fresh database. Apply the pending migrations according to project procedure. Check retained legacy history IDs and sequences and confirm the catalogue prerequisites and PortalSettings are in place. Import the synthetic mapping into Development, seed its three catalogue IDs, and use a stub that advertises the fixture model at `/v1/models` and echoes the request UUID at `/v1/triage/predict`. Use synthetic patient records only.
+2. Use both direct submission and draft submission. Verify one post-commit attempt each, Routine and Soon at scores immediately before and at 30, and referral at 61. Confirm any score of 100 still uses ordinary referral guidance. A matching emergency catalogue choice must refer and show synthetic guidance while the stub is unavailable.
+3. Check missing consent, a draft, a non-Patient account, and a different patient's request. Verify the applicable API denial and no inference or data changes. Submit symptom Other text, an unmapped ID from the catalogue, or an absent duration or allergy status. Verify pending status and no prediction payload, including on a retry with unchanged input.
+4. Simulate unavailability, timeout, and an invalid response. Confirm pending status and an audit entry without a fabricated decision. Retry a transient failure after restoring stub availability and check that both entries remain. Cancel or interrupt dispatch after submission commits and confirm the saved request can still be retried.
+5. Overlap attempts for one request and delay a response until a newer outcome is committed. Confirm only a current result appends history and updates status. Inspect the persisted audit and outbound payload for direct identifiers or Other text. Verify the submission, retry, and status responses expose no internal score or audit data.
+
+The synthetic model and fixture establish no clinical validity. Exact real emergency mappings, approved guidance, and handling for free-text-only symptoms remain operational prerequisites.
+
+## Testing and remaining work
+
+- **Coverage.** The solution contains an xUnit Domain test project with coverlet and one empty test. It has no Application, Infrastructure, or API test projects. The frontend provides `dev`, `build`, `lint`, and `preview` scripts, with no test script.
+- **Account management.** Administrative management of patient and workforce profiles, registration screens, and a first-administrator bootstrap path are pending. Administrator registration itself requires an existing administrator role.
+- **Core portal workflow.** The developer confirmed appointment intake through `AwaitingTriage`. Task 2.2 adds triage orchestration. Scheduling and resource proposals, appointment confirmation, rescheduling, and cancellation remain future work.
+- **Other portal workflows.** Clinical records and lab report access, insurance verification, billing and payments, documents, messaging, medication refills, reminders and notifications, and portal settings have modeled foundations where described above. Their user-facing workflows are pending, along with localization.
+- **Operational readiness.** Persistent automated role and session tests, browser-level cookie and logout verification in the deployment environment, and applying migrations as part of deployment remain open. The API startup does not apply migrations automatically.
+

@@ -1,0 +1,49 @@
+# Architecture Decisions
+
+This record captures explicit architectural approvals from the documentation reconciliation and project instructions. The [requirements](../requirements/PatientPortalRequirement.md) preserve the original business brief. The [progress record](../implementation/Project_So_Far.md) records implementation evidence.
+
+## Authority order
+
+1. Latest explicitly approved architectural decisions.
+2. This Architecture Decisions record.
+3. [Current DDD Domain Model](DDD_DomainModel.md).
+4. [Architecture](Architecture.md).
+5. [Original project requirements](../requirements/PatientPortalRequirement.md).
+6. [Project So Far](../implementation/Project_So_Far.md) for implementation status.
+
+Use [Domain Layer Architecture Guidelines](Domain_Layer_Architecture_Guidelines.md) as implementation guidance under this order. Identify remaining conflicts explicitly and seek approval before making an unapproved material decision. A code comment or older draft can explain current implementation history, but it cannot supersede a current approval.
+
+## Approved decisions
+
+| Area | Decision |
+| --- | --- |
+| Bounded context | One Patient Portal bounded context. Capability folders organize the domain within it. |
+| Backend architecture | Four-layer Clean Architecture using Domain, Application, Infrastructure, and API. Controllers invoke Application Service interfaces. Application Services orchestrate use cases. MediatR, CQRS, and use-case handlers are excluded. |
+| Persistence boundary | Repository interfaces belong in Application. Infrastructure owns their implementations, EF Core mappings, and PostgreSQL persistence. |
+| Account ownership | `UserAccount` is an Aggregate Root. Patient, Doctor, Nurse, StaffMember, and Administrator retain separate profile identities and reference the account by `UserAccountId`. |
+| Authentication | All five roles authenticate. Preserve JWT access tokens, refresh-token rotation and family revocation, secure cookie transport, and role authorization. Established-patient eligibility and patient-data ownership remain separate requirements. |
+| Inference service | A separate Python FastAPI service runs a traditional ML model. The approved score range is 0–100. A successful prediction returns the score, model ID, model version, inference status, and inference latency. The standalone API echoes `request_id` for correlation. |
+| Inference request construction | .NET constructs a de-identified payload from trusted, persisted clinical data and maps selections by category and catalogue ID. Free text and fields outside the model contract stay outside inference. Missing or unsupported inputs leave the request pending for review. |
+| Triage authority | .NET owns emergency rules, urgency bands, workflow decisions and transitions, explanations and contributing factors, persistence, and history. Emergency rules operate independently of inference. Python produces no diagnosis, treatment advice, workflow decision, band, or resource recommendation. |
+| Inference failure | Keep the request pending, record the failure, and allow an explicit retry where eligible. An unchanged clinical blocker prevents further inference. No failure assigns a Routine decision or confirms an appointment. |
+| Task 2.2 score policy | Policy `appointment-triage` version `1.0` maps `[0,30)` to Routine, `[30,61)` to Soon, and `[61,100]` to clinical referral. Score-based decisions leave the urgency band unset. Only exact, approved deterministic emergency rules can set the Emergency band and issue emergency guidance. |
+| Initial triage and retry | The API dispatches one initial attempt after submission commits. The same use case supports explicit owner-only retry. PostgreSQL persists each current attempt and resulting transition together. Clinical configuration and model compatibility evidence are required for live execution, which defaults to disabled. |
+
+## Reconciled conflicts and implementation gaps
+
+| Earlier wording or current code | Reconciliation |
+| --- | --- |
+| Older architecture and DDD drafts treated `UserAccount` as a non-root entity with unresolved ownership. The current source comment still says this. | The approved model treats it as a root. The comment is a documented source discrepancy. The reconciliation does not alter account behavior or persistence. |
+| The older DDD draft and the comment on `TriageDecision` describe a three-class classifier response. | The three values remain the current .NET workflow enum. The approved Python response is a score plus metadata. The source comment predates this boundary. |
+| The original brief assigns bands, decisions, explanations, and resource needs to the “AI triage assistant.” | Read that as the behavior of the portal's triage workflow. .NET owns those outputs, and Python supplies inference only. Original business expectations, including the decision history and patient-facing outcome, are preserved. |
+| The original brief limits portal access to established patients. The implemented authentication API supports workforce roles alongside Patient. | The five roles authenticate for their respective areas. Patient eligibility and data ownership still apply, and the exact eligibility rule is open. |
+| Older guidance excludes a generic Domain `Common` area and reads like a full-domain implementation task. | `Domain/Common` is reserved for global domain exceptions. Task scope comes from the current request. |
+| The older DDD draft describes profile registration as future work and excludes Administrator from patient registration. | The verified API currently permits patient registration by Administrator and StaffMember. This is an implementation fact. Administrative registration and established-patient access or self-registration are separate workflows. |
+| The standalone FastAPI response schema enforces only the lower score bound. | The approved 0–100 score range still applies. The [standalone API progress entry](../implementation/Project_So_Far.md#day-2-task-21--standalone-python-ml-inference-api) records the current contract. |
+
+## Decisions still open
+
+- Model-score-to-urgency-band mapping, production emergency catalogue rules, emergency wording, and clinical handling of free-text-only symptoms still require approval.
+- Clinical staff's own review workflow remains excluded by the original brief. The portal records referral or pending review for follow-up.
+- Task 2.1 uses a `RandomForestRegressor` trained on synthetic educational data. Future model selection and clinical evaluation criteria remain open.
+- Established-patient eligibility and credential provisioning remain open in the [original requirements](../requirements/PatientPortalRequirement.md). The authorization policy for future patient onboarding needs approval if it differs from the current registration endpoints.

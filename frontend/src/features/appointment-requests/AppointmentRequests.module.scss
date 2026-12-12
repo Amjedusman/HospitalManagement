@@ -1,0 +1,268 @@
+@use '../../styles/abstracts/variables' as v;
+
+.page {
+  display: grid;
+  gap: v.$spacing-4;
+  max-width: 52rem;
+  min-width: 0;
+
+  h1 {
+    margin: v.$spacing-2 0;
+    font-size: 1.75rem;
+  }
+
+  h2,
+  legend {
+    font-size: v.$font-size-lg;
+    font-weight: 600;
+  }
+
+  button {
+    padding: v.$spacing-2 v.$spacing-4;
+    border: 1px solid v.$color-border;
+    border-radius: v.$radius-md;
+    background: v.$color-surface;
+    color: v.$color-text-primary;
+  }
+
+  button.primary {
+    background: v.$color-primary-dark;
+    color: v.$color-surface;
+  }
+
+  button:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+}
+
+.list,
+.steps {
+  list-style: none;
+  padding: 0;
+}
+
+.list,
+.fields {
+  display: grid;
+  gap: v.$spacing-3;
+}
+
+.card {
+  min-width: 0;
+  padding: v.$spacing-4;
+  border: 1px solid v.$color-border;
+  border-radius: v.$radius-md;
+  background: v.$color-surface;
+
+  legend {
+    padding-inline: v.$spacing-1;
+  }
+}
+
+.steps,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$spacing-2;
+  margin-block: v.$spacing-3;
+}
+
+.steps li {
+  padding: v.$spacing-1 v.$spacing-2;
+  color: v.$color-text-secondary;
+}
+
+.steps [aria-current] {
+  border-radius: v.$radius-sm;
+  background: v.$color-primary-dark;
+  color: v.$color-surface;
+}
+
+.field {
+  display: grid;
+  min-width: 0;
+  gap: v.$spacing-1;
+
+  input,
+  select,
+  textarea {
+    width: 100%;
+    min-width: 0;
+    padding: v.$spacing-2;
+    border: 1px solid v.$color-secondary;
+    border-radius: v.$radius-sm;
+  }
+
+  textarea {
+    min-height: 5rem;
+    resize: vertical;
+  }
+}
+
+.details {
+  display: grid;
+  gap: v.$spacing-3;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+
+  dt {
+    font-weight: 600;
+  }
+}
+
+.details dd,
+.reference {
+  overflow-wrap: anywhere;
+}
+
+.error {
+  margin-bottom: v.$spacing-3;
+  padding: v.$spacing-3;
+  border: 1px solid #b91c1c;
+  border-radius: v.$radius-sm;
+  color: #991b1b;
+}
+
+.picker {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid v.$color-border;
+  border-radius: v.$radius-md;
+
+  input,
+  textarea {
+    width: 100%;
+    min-width: 0;
+    padding: v.$spacing-2;
+    border: 1px solid v.$color-secondary;
+    border-radius: v.$radius-sm;
+  }
+}
+
+.combobox {
+  position: relative;
+  min-width: 0;
+
+  input {
+    display: block;
+  }
+
+  input[aria-expanded='true'] {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+}
+
+.picker :is(input, textarea, button):focus-visible {
+  outline: 2px solid v.$color-primary-dark;
+  outline-offset: 2px;
+}
+
+.cataloguePopup {
+  position: relative;
+  border: 1px solid v.$color-border;
+  border-top: 0;
+  border-radius: 0 0 v.$radius-md v.$radius-md;
+  background: v.$color-surface;
+  box-shadow: 0 0.375rem 0.75rem rgba(0, 0, 0, 0.12);
+}
+
+.catalogueResults {
+  max-height: min(14rem, 38vh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  li {
+    padding: v.$spacing-2 v.$spacing-3;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  li:hover,
+  .catalogueHighlight {
+    background: v.$color-primary-dark;
+    color: v.$color-surface;
+  }
+}
+
+.catalogueFooter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: v.$spacing-2;
+  padding: v.$spacing-2 v.$spacing-3;
+  border-top: 1px solid v.$color-border;
+
+  p {
+    margin: 0;
+  }
+
+  button[aria-disabled='true'] {
+    opacity: 0.65;
+    cursor: wait;
+  }
+}
+
+.catalogueMessage {
+  margin: 0;
+  padding: v.$spacing-2 v.$spacing-3;
+}
+
+.catalogueChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$spacing-2;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: v.$spacing-1;
+    max-width: 100%;
+    min-width: 0;
+    padding-inline-start: v.$spacing-3;
+    border: 1px solid v.$color-border;
+    border-radius: 1.5rem;
+  }
+
+  span {
+    min-width: 0;
+    padding-block: v.$spacing-1;
+    overflow-wrap: anywhere;
+  }
+
+  button {
+    flex-shrink: 0;
+    width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    font-size: 1.25rem;
+    line-height: 1;
+
+    &:hover {
+      background: v.$color-primary-dark;
+      color: v.$color-surface;
+    }
+  }
+}
+
+.pickerAnnouncement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

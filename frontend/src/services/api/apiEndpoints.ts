@@ -1,0 +1,46 @@
+
+const API_PREFIX = '/api'
+const APPOINTMENT_REQUESTS = `${API_PREFIX}/appointment-requests`
+
+export const API_ENDPOINTS = {
+  auth: {
+    login: `${API_PREFIX}/auth/login`,
+    refresh: `${API_PREFIX}/auth/refresh`,
+    logout: `${API_PREFIX}/auth/logout`,
+    me: `${API_PREFIX}/auth/me`,
+  },
+
+  patients: {
+    register: `${API_PREFIX}/patients`,
+    me: `${API_PREFIX}/patients/me`,
+  },
+
+  appointmentRequests: {
+    root: APPOINTMENT_REQUESTS,
+    drafts: `${APPOINTMENT_REQUESTS}/drafts`,
+    mine: `${APPOINTMENT_REQUESTS}/me`,
+    options: `${APPOINTMENT_REQUESTS}/options`,
+    catalogues: `${APPOINTMENT_REQUESTS}/catalogues`,
+    detail: (id: string) => `${APPOINTMENT_REQUESTS}/${encodeURIComponent(id)}`,
+    status: (id: string) => `${APPOINTMENT_REQUESTS}/${encodeURIComponent(id)}/status`,
+    draft: (id: string) => `${APPOINTMENT_REQUESTS}/${encodeURIComponent(id)}/draft`,
+    submitDraft: (id: string) => `${APPOINTMENT_REQUESTS}/${encodeURIComponent(id)}/submit`,
+  },
+
+  doctors: {
+    register: `${API_PREFIX}/doctors`,
+  },
+
+  nurses: {
+    register: `${API_PREFIX}/nurses`,
+  },
+
+  staffMembers: {
+    register: `${API_PREFIX}/staff-members`,
+  },
+
+  administrators: {
+    register: `${API_PREFIX}/administrators`,
+    test: `${API_PREFIX}/administrators/admin-test`,
+  },
+} as const

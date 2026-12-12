@@ -1,0 +1,183 @@
+# ==============================================================================
+# OS & Editor / IDE Files
+# ==============================================================================
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Visual Studio / Rider / VS Code
+.vs/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.idea/
+*.swp
+*.swo
+*~
+
+# ==============================================================================
+# Secrets, Environment Variables & Local Configs
+# ==============================================================================
+.env
+.env.*
+!.env.example
+!.env.template
+*.local
+appsettings.Development.json
+appsettings.Secrets.json
+secrets.json
+
+# ==============================================================================
+# React / Node.js Frontend
+# ==============================================================================
+node_modules/
+jspm_packages/
+.pnp/
+.pnp.js
+
+# Build outputs & bundlers
+dist/
+build/
+out/
+.next/
+.vite/
+.turbo/
+.parcel-cache/
+.cache/
+
+# Coverage, logs & package caches
+coverage/
+*.lcov
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.eslintcache
+.stylelintcache
+*.tsbuildinfo
+
+# ==============================================================================
+# .NET (Web APIs & Class Libraries)
+# ==============================================================================
+# Build results
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+# Visual Studio / .NET temp & tooling folders
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Tt]est[Rr]esult*/
+[Bb]uild[Ll]og.*
+*_i.c
+*_p.c
+*_h.h
+*.ilk
+*.meta
+*.obj
+*.iobj
+*.pch
+*.pdb
+*.pgc
+*.pgd
+*.rsp
+*.sbr
+*.scmp
+*.sdkproj
+*.sdkproj.user
+*.tlb
+*.tli
+*.tlh
+*.tmp
+*.tmp_proj
+*.vspscc
+*.vssscc
+*.builds
+*.pidb
+*.svclog
+*.scc
+
+# NuGet & paket
+*.nupkg
+*.snupkg
+*.nuget.props
+*.nuget.targets
+packages/
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# IIS Express / dotnet watch / EF / user secrets
+.aspnet/
+.dotnet/
+.localhistory/
+.ionide/
+
+# ==============================================================================
+# Python (FastAPI & Model Endpoint)
+# ==============================================================================
+# Byte-compiled & cache files
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# Virtual environments & packaging
+venv/
+.venv/
+env/
+.env_dir/
+ENV/
+env.bak/
+venv.bak/
+pip-wheel-metadata/
+.python-version
+
+# Model weights, checkpoints & large artifacts (use Git LFS if versioning models)
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.pkl
+*.pickle
+*.joblib
+*.h5
+*.hdf5
+*.pb
+*.tflite
+*.bin
+*.gguf
+*.mlmodel
+
+# Datasets & local inference outputs
+data/
+datasets/
+runs/
+wandb/
+mlruns/
+
+# docs/
+# AGENTS.md
+ArtificialData/

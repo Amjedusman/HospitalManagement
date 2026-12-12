@@ -1,0 +1,18 @@
+# Five-Day Implementation Plan
+
+This document records the approved task sequence available at reconciliation. The [original three-week project plan](../requirements/PatientPortalRequirement.md#9-three-week-plan) remains the source for the capstone milestones. This implementation tracker does not assign those milestones to days without approval.
+
+| Day | Task | Status |
+| --- | --- | --- |
+| Day 1 | Task 1.1 — Backend Foundation and Integration Audit | Completed. Browser-level cookie and logout verification remains pending. See the [historical results](Project_So_Far.md#day-1-task-11--backend-foundation-and-integration-audit). |
+| Day 1 | Documentation reconciliation | Complete. Canonical documents and instructions reconciled. |
+| Day 1 | Task 1.2 — Patient Profile Management | Completed. See the [historical results](Project_So_Far.md#day-1-task-12--patient-profile-management). |
+| Day 1 | Task 1.3 — Patient Appointment Request Workflow | Completed. The developer confirmed the workflow through `AwaitingTriage`. See [Task 1.3](Project_So_Far.md#day-1-task-13--patient-appointment-request-workflow). |
+| Day 1 | Task 1.4 — Structured Clinical Inputs and Catalogue | Implemented. The developer confirmed autocomplete works. Broader regression and target migration checks remain unconfirmed. See [Task 1.4](Project_So_Far.md#day-1-task-14--structured-appointment-request-inputs). |
+| Day 2 | Task 2.1 — Standalone Python ML Inference API | Implemented. The developer reported successful standalone API interactions, including a prediction. See [Task 2.1](Project_So_Far.md#day-2-task-21--standalone-python-ml-inference-api). |
+| Day 2 | Task 2.2 — .NET and FastAPI Integration | Implemented with live triage disabled by default. PostgreSQL and live service verification remain pending. See [Task 2.2](Project_So_Far.md#day-2-task-22--net-and-fastapi-integration). |
+| Day 3 | Scope awaiting approval | Unscheduled |
+| Day 4 | Scope awaiting approval | Unscheduled |
+| Day 5 | Scope awaiting approval | Unscheduled |
+
+Use the [Codex task template](CODEX_TASK_TEMPLATE.md) for approved task briefs. Record implementation and verification evidence in [Project So Far](Project_So_Far.md).

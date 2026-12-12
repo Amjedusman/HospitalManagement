@@ -1,0 +1,22 @@
+{
+  "Triage": {
+    "Enabled": true,
+    "SyntheticFixture": true,
+    "MappingVersion": "fixture-1",
+    "EmergencyPolicyVersion": "fixture-1",
+    "EmergencyGuidance": "Synthetic emergency guidance for integration demonstration only.",
+    "ModelCompatibilityEvidence": "SyntheticPython stub fixture-1",
+    "ModelId": "synthetic-model",
+    "ModelVersion": "fixture-1",
+    "CatalogueMappings": [
+      { "Category": "ReasonForVisit", "CatalogueId": "c96bba34-2ae6-49d1-95d5-036c6cbf7111", "Code": "fixture_reason" },
+      { "Category": "Symptoms", "CatalogueId": "c96bba34-2ae6-49d1-95d5-036c6cbf7112", "Code": "fixture_symptom" }
+    ],
+    "EmergencyRules": [
+      { "CatalogueId": "c96bba34-2ae6-49d1-95d5-036c6cbf7113", "RuleId": "fixture-emergency" }
+    ],
+    "VisitTypes": { "Consultation": "fixture_consultation" },
+    "AllergyStatuses": { "NoKnownAllergies": "fixture_no_known" },
+    "ReviewedEmptyListFeatures": [ "chronic_conditions", "current_medications", "allergies" ]
+  }
+}

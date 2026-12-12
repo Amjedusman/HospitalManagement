@@ -1,0 +1,29 @@
+@use '../abstracts/variables' as *;
+
+:root {
+  font-family: $font-family-base;
+  color: $color-text-primary;
+  background: $color-background;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  background: $color-background;
+  color: $color-text-primary;
+}
+
+#root {
+  min-height: 100vh;
+}

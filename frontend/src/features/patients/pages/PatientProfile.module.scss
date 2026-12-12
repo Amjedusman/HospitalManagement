@@ -1,0 +1,107 @@
+@use '../../../styles/abstracts/variables' as v;
+
+.profile {
+  display: grid;
+  gap: v.$spacing-4;
+  max-width: 52rem;
+  color: v.$color-text-primary;
+
+  h1 {
+    margin-top: v.$spacing-2;
+    font-size: 1.75rem;
+  }
+
+  h2,
+  legend {
+    font-size: v.$font-size-lg;
+    font-weight: 600;
+  }
+
+  button {
+    width: fit-content;
+    padding: v.$spacing-2 v.$spacing-4;
+    border: 1px solid v.$color-border;
+    border-radius: v.$radius-md;
+    background: v.$color-surface;
+    color: v.$color-text-primary;
+  }
+
+  button.primary {
+    background: v.$color-primary-dark;
+    color: v.$color-surface;
+  }
+
+  button:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+
+  dt {
+    color: v.$color-text-secondary;
+  }
+
+  dd {
+    overflow-wrap: anywhere;
+  }
+}
+
+.content {
+  display: grid;
+  gap: v.$spacing-4;
+
+  section,
+  fieldset {
+    min-width: 0;
+    padding: v.$spacing-4;
+    border: 1px solid v.$color-border;
+    border-radius: v.$radius-md;
+    background: v.$color-surface;
+  }
+
+  section h2 {
+    margin-bottom: v.$spacing-2;
+  }
+
+  fieldset > button {
+    margin-top: v.$spacing-3;
+  }
+
+  legend {
+    padding-inline: v.$spacing-1;
+  }
+}
+
+.grid {
+  display: grid;
+  gap: v.$spacing-3;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+.field {
+  display: grid;
+  gap: v.$spacing-1;
+
+  input {
+    min-width: 0;
+    padding: v.$spacing-2;
+    border: 1px solid v.$color-border;
+    border-radius: v.$radius-sm;
+  }
+
+  [aria-invalid='true'] {
+    border-color: v.$color-danger;
+  }
+}
+
+.actions {
+  display: flex;
+  gap: v.$spacing-2;
+}
+
+.error {
+  color: #b91c1c;
+}
+
+.success {
+  color: #166534;
+}
