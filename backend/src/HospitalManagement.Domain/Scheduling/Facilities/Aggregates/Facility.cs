@@ -9,6 +9,7 @@ public sealed class Facility
     public string Name { get; private set; } = null!;
     public FacilityAddress Address { get; private set; } = null!;
     public FacilityContact Contact { get; private set; } = null!;
+    public string? TimeZoneId { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
@@ -42,6 +43,18 @@ public sealed class Facility
     public void UpdateContact(FacilityContact contact)
     {
         Contact = contact ?? throw new ArgumentNullException(nameof(contact));
+        Touch();
+    }
+
+    public void ConfigureOperatingSchedule(FacilityOperatingSchedule schedule)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        if (TimeZoneId is not null)
+        {
+            throw new FacilityDomainException("This facility already has an operating schedule.");
+        }
+
+        TimeZoneId = schedule.TimeZoneId;
         Touch();
     }
 

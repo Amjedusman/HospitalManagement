@@ -10,6 +10,7 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
     <Using Include="Xunit" />
+    <ProjectReference Include="..\..\src\HospitalManagement.API\HospitalManagement.API.csproj" />
     <ProjectReference Include="..\..\src\HospitalManagement.Infrastructure\HospitalManagement.Infrastructure.csproj" />
     <None Update="Fixtures/triage.synthetic.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

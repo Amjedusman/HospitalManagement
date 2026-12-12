@@ -10,14 +10,15 @@ public static class PortalSchedulingRule
         DateTimeOffset now,
         DateTimeOffset requestedStart)
     {
-        if (rules is null)
-        {
-            throw new ArgumentNullException(nameof(rules));
-        }
-
-        var earliest = now.AddHours(rules.MinLeadTimeHours);
-        var latest = now.AddDays(rules.MaxAdvanceBookingDays);
+        var (earliest, latest) = GetBookingWindow(rules, now);
         return requestedStart >= earliest && requestedStart <= latest;
+    }
+
+    public static (DateTimeOffset Earliest, DateTimeOffset Latest) GetBookingWindow(
+        PortalSchedulingRules rules, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        return (now.AddHours(rules.MinLeadTimeHours), now.AddDays(rules.MaxAdvanceBookingDays));
     }
 
     public static bool IsWithinBookingWindow(

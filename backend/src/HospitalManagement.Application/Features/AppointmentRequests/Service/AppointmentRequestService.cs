@@ -63,7 +63,9 @@ internal sealed class AppointmentRequestService(
         var (outcome, request) = await FindOwnedRequestAsync(accountId, requestId, cancellationToken);
         if (request is null) return new(outcome);
 
-        var assessment = request.Status is AppointmentRequestStatus.Triaged or AppointmentRequestStatus.Referred
+        var assessment = request.Status is AppointmentRequestStatus.Triaged
+            or AppointmentRequestStatus.Referred
+            or AppointmentRequestStatus.ProposalSent
             ? await assessments.FindAsync(request.Id, forUpdate: false, cancellationToken)
             : null;
         var hasConfirmedAppointment = request.Status == AppointmentRequestStatus.Accepted &&

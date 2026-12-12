@@ -35,16 +35,18 @@ internal sealed class ProcessTriageService(
         var request = await requests.FindOwnedAsync(patient.Id, requestId, cancellationToken);
         if (version is null || request is null) return new(TriageResponseOutcome.NotFound, requestId);
 
-        if (request.Status == AppointmentRequestStatus.Referred)
+        if (request.Status is AppointmentRequestStatus.Referred or AppointmentRequestStatus.Triaged ||
+            request.TriagedAt.HasValue || request.LatestTriageDecision.HasValue)
             return Current(request, PatientTriageStatus.LatestEntry(
                 await assessments.FindAsync(requestId, forUpdate: false, cancellationToken)));
-        if (request.TriagedAt.HasValue || request.Status == AppointmentRequestStatus.Triaged)
-            return Current(request, null);
         if (!IsEligible(request)) return new(TriageResponseOutcome.Ineligible, requestId);
         if (!options.Enabled) return Current(request, null);
 
         var assessment = await assessments.FindAsync(requestId, forUpdate: false, cancellationToken);
         var latest = PatientTriageStatus.LatestEntry(assessment);
+        if (latest is { Decision: not null })
+            return Current(request, latest);
+
         var (attempt, decision) = await EvaluateAsync(request, patient.Demographics.Age, latest?.Attempt, cancellationToken);
         if (attempt is null) return Current(request, latest);
 

@@ -26,7 +26,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HospitalManagement.Infrastructure.Persistence.Context;
 
-public sealed class HospitalManagementDbContext : DbContext
+public sealed partial class HospitalManagementDbContext : DbContext
 {
     public HospitalManagementDbContext(
         DbContextOptions<HospitalManagementDbContext> options)

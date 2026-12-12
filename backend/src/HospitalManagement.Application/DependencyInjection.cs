@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using HospitalManagement.Application.Features.AppointmentRequests;
 using HospitalManagement.Application.Features.AppointmentRequests.Interfaces;
 using HospitalManagement.Application.Features.AppointmentRequests.Services;
 using HospitalManagement.Application.Features.Patients.Interfaces;
@@ -16,6 +18,8 @@ using HospitalManagement.Application.Features.Authentication.Interfaces;
 using HospitalManagement.Application.Features.Authentication.Services;
 using HospitalManagement.Application.Features.Triage.Interfaces;
 using HospitalManagement.Application.Features.Triage.Services;
+using HospitalManagement.Application.Features.Scheduling.Interfaces;
+using HospitalManagement.Application.Features.Scheduling.Services;
 
 namespace HospitalManagement.Application;
 
@@ -28,13 +32,25 @@ public static class DependencyInjection
         services.AddScoped<ICreatePatientService, CreatePatientService>();
         services.AddScoped<IPatientProfileService, PatientProfileService>();
         services.AddScoped<IAppointmentRequestService, AppointmentRequestService>();
+        services.TryAddSingleton<AppointmentProposalOptions>();
+        services.AddScoped<IAppointmentProposalService, AppointmentProposalService>();
+        services.AddScoped<ProposalCandidateSearch>();
         services.AddScoped<IProcessTriageService, ProcessTriageService>();
+        services.AddSchedulingProvisioning();
+        services.AddScoped<ISchedulingService, SchedulingService>();
         services.AddScoped<ICreateDoctorService, CreateDoctorService>();
         services.AddScoped<ICreateNurseService, CreateNurseService>();
         services.AddScoped<ICreateAdministratorService, CreateAdministratorService>();
         services.AddScoped<ICreateStaffMemberService, CreateStaffMemberService>();
         services.AddScoped<IAuthService, AuthService>();
 
+        return services;
+    }
+
+    public static IServiceCollection AddSchedulingProvisioning(this IServiceCollection services)
+    {
+        services.AddSingleton(TimeProvider.System);
+        services.AddScoped<ISchedulingProvisioningService, SchedulingProvisioningService>();
         return services;
     }
 }

@@ -14,6 +14,7 @@ internal sealed class FacilityConfiguration : IEntityTypeConfiguration<Facility>
         builder.Property(f => f.Id).ValueGeneratedNever();
 
         builder.Property(f => f.Name).IsRequired().HasMaxLength(150);
+        builder.Property(f => f.TimeZoneId).HasMaxLength(128);
         builder.Property(f => f.CreatedAt).IsRequired();
         builder.Property(f => f.UpdatedAt).IsRequired();
 

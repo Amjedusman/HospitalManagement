@@ -12,6 +12,7 @@ public sealed class Appointment
     public Guid DoctorId { get; private set; }
     public Guid FacilityId { get; private set; }
     public Guid? RoomId { get; private set; }
+    public Guid? NurseId { get; private set; }
     public Guid? AppointmentRequestId { get; private set; }
     public AppointmentSchedule Schedule { get; private set; } = null!;
     public AppointmentStatus Status { get; private set; }
@@ -35,7 +36,8 @@ public sealed class Appointment
         Guid? roomId,
         AppointmentSchedule schedule,
         string reasonForVisit,
-        Guid? appointmentRequestId = null)
+        Guid? appointmentRequestId = null,
+        Guid? nurseId = null)
     {
         if (patientId == Guid.Empty)
         {
@@ -57,6 +59,11 @@ public sealed class Appointment
             throw new AppointmentDomainException("Room id cannot be empty.");
         }
 
+        if (nurseId == Guid.Empty)
+        {
+            throw new AppointmentDomainException("Nurse id cannot be empty.");
+        }
+
         if (appointmentRequestId == Guid.Empty)
         {
             throw new AppointmentDomainException("Appointment request id cannot be empty.");
@@ -71,6 +78,7 @@ public sealed class Appointment
         DoctorId = doctorId;
         FacilityId = facilityId;
         RoomId = roomId;
+        NurseId = nurseId;
         AppointmentRequestId = appointmentRequestId;
         Schedule = schedule ?? throw new ArgumentNullException(nameof(schedule));
 

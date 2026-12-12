@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using HospitalManagement.Domain.Scheduling.Facilities.Aggregates;
 using AvailabilityAggregate = HospitalManagement.Domain.Scheduling.Availability.Aggregates.Availability;
 
 namespace HospitalManagement.Infrastructure.Persistence.Configurations.Scheduling.Availability;
@@ -17,6 +18,9 @@ internal sealed class AvailabilityConfiguration : IEntityTypeConfiguration<Avail
         // deliberately not a polymorphic foreign key.
         builder.Property(a => a.ResourceType).IsRequired().HasStringEnumConversion();
         builder.Property(a => a.ResourceId).IsRequired().HasColumnName("ResourceId");
+        builder.HasOne<Facility>().WithMany().HasForeignKey(a => a.FacilityId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(a => new { a.FacilityId, a.ResourceType, a.ResourceId, a.Start, a.End })
+            .HasDatabaseName("IX_Availability_Facility_Resource_Interval");
         builder.Property(a => a.Start).IsRequired();
         builder.Property(a => a.End).IsRequired();
         builder.Property(a => a.Status).IsRequired().HasStringEnumConversion();

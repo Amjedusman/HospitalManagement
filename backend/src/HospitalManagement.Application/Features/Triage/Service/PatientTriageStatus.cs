@@ -67,7 +67,7 @@ internal static class PatientTriageStatus
         {
             AppointmentRequestStatus.PendingManualTriage or AppointmentRequestStatus.AwaitingTriage =>
                 (null, "Your request is still being processed.", null, null),
-            AppointmentRequestStatus.Triaged when ScoreBand(status, latest) is { } band =>
+            AppointmentRequestStatus.Triaged or AppointmentRequestStatus.ProposalSent when ScoreBand(status, latest) is { } band =>
                 (TriageDecisionPolicy.DecisionForBand(band).ToString(), "Your appointment request has been processed.", null, band),
             AppointmentRequestStatus.Triaged => (null, "Your appointment request has been processed.", null, null),
             _ => (null, null, null, null)
@@ -107,6 +107,8 @@ internal static class PatientTriageStatus
         var expectedStatus = TriageDecisionPolicy.RequiresClinicalReferral(decision)
             ? AppointmentRequestStatus.Referred
             : AppointmentRequestStatus.Triaged;
-        return status == expectedStatus ? band : null;
+        return status == expectedStatus ||
+            (expectedStatus == AppointmentRequestStatus.Triaged && status == AppointmentRequestStatus.ProposalSent)
+            ? band : null;
     }
 }

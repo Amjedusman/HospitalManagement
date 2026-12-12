@@ -7,6 +7,7 @@ public sealed record AppointmentProposal
     public Guid DoctorId { get; }
     public Guid FacilityId { get; }
     public Guid? RoomId { get; }
+    public Guid? NurseId { get; }
     public DateTimeOffset Start { get; }
     public DateTimeOffset End { get; }
     public DateTimeOffset ExpiresAt { get; }
@@ -21,7 +22,8 @@ public sealed record AppointmentProposal
         DateTimeOffset end,
         DateTimeOffset expiresAt,
         ProposalStatus status = ProposalStatus.Pending,
-        string? rejectionReason = null)
+        string? rejectionReason = null,
+        Guid? nurseId = null)
     {
         if (doctorId == Guid.Empty)
         {
@@ -36,6 +38,11 @@ public sealed record AppointmentProposal
         if (roomId == Guid.Empty)
         {
             throw new ArgumentException("Room id cannot be empty.", nameof(roomId));
+        }
+
+        if (nurseId == Guid.Empty)
+        {
+            throw new ArgumentException("Nurse id cannot be empty.", nameof(nurseId));
         }
 
         if (end <= start)
@@ -68,6 +75,7 @@ public sealed record AppointmentProposal
         DoctorId = doctorId;
         FacilityId = facilityId;
         RoomId = roomId;
+        NurseId = nurseId;
         Start = start;
         End = end;
         ExpiresAt = expiresAt;
@@ -96,7 +104,8 @@ public sealed record AppointmentProposal
             Start,
             End,
             ExpiresAt,
-            ProposalStatus.Accepted);
+            ProposalStatus.Accepted,
+            nurseId: NurseId);
     }
 
     public AppointmentProposal Reject(string reason)
@@ -119,7 +128,8 @@ public sealed record AppointmentProposal
             End,
             ExpiresAt,
             ProposalStatus.Rejected,
-            reason);
+            reason,
+            NurseId);
     }
 
     public AppointmentProposal Expire()
@@ -136,6 +146,7 @@ public sealed record AppointmentProposal
             Start,
             End,
             ExpiresAt,
-            ProposalStatus.Expired);
+            ProposalStatus.Expired,
+            nurseId: NurseId);
     }
 }

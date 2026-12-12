@@ -21,6 +21,7 @@ internal sealed class UnitOfWork : IUnitOfWork
     public async Task BeginTransactionAsync(
         CancellationToken cancellationToken = default)
     {
+        _dbContext.EnsureSchedulingScopeCanWrite();
         if (_transaction is not null)
         {
             throw new InvalidOperationException(
@@ -62,6 +63,35 @@ internal sealed class UnitOfWork : IUnitOfWork
                 "No active transaction exists.");
         }
 
+        if (_dbContext.HasGuardedSchedulingWrite)
+        {
+            try
+            {
+                _dbContext.ValidateSchedulingCommit();
+                await _transaction.CommitAsync(cancellationToken);
+            }
+            catch
+            {
+                // A transport failure can leave the commit outcome unknown. Preserve the original exception.
+                try
+                {
+                    await RollbackTransactionAsync(CancellationToken.None);
+                }
+                catch
+                {
+                    // Rollback is best effort after a failed commit.
+                }
+
+                throw;
+            }
+
+            var committed = _transaction;
+            _transaction = null;
+            _dbContext.CompleteGuardedSchedulingWrite();
+            await committed.DisposeAsync();
+            return;
+        }
+
         await _transaction.CommitAsync(cancellationToken);
 
         await _transaction.DisposeAsync();
@@ -74,6 +104,23 @@ internal sealed class UnitOfWork : IUnitOfWork
     {
         if (_transaction is null)
         {
+            return;
+        }
+
+        if (_dbContext.HasGuardedSchedulingWrite)
+        {
+            var failed = _transaction;
+            _transaction = null;
+            _dbContext.RetireSchedulingScope();
+            try
+            {
+                await failed.RollbackAsync(cancellationToken);
+            }
+            finally
+            {
+                await failed.DisposeAsync();
+            }
+
             return;
         }
 

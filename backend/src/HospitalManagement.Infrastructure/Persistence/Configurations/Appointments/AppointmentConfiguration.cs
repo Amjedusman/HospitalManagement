@@ -18,6 +18,7 @@ internal sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appoin
         builder.Property(a => a.DoctorId).IsRequired().HasColumnName("DoctorId");
         builder.Property(a => a.FacilityId).IsRequired().HasColumnName("FacilityId");
         builder.Property(a => a.RoomId).HasColumnName("RoomId");
+        builder.Property(a => a.NurseId).HasColumnName("NurseId");
         builder.Property(a => a.AppointmentRequestId).HasColumnName("AppointmentRequestId");
 
         builder.OwnsOne(a => a.Schedule, schedule =>
@@ -42,6 +43,8 @@ internal sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appoin
         builder.HasIndex(a => a.PatientId).HasDatabaseName("IX_Appointments_PatientId");
         builder.HasIndex(a => new { a.DoctorId, a.Status })
             .HasDatabaseName("IX_Appointments_DoctorId_Status");
+        builder.HasIndex(a => new { a.NurseId, a.Status });
+        builder.HasIndex(a => new { a.RoomId, a.Status });
         builder.HasIndex(a => a.AppointmentRequestId)
             .HasDatabaseName("IX_Appointments_AppointmentRequestId");
     }

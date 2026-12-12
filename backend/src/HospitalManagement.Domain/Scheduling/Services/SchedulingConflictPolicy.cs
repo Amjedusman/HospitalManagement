@@ -9,6 +9,36 @@ namespace HospitalManagement.Domain.Scheduling.Services;
 /// </summary>
 public static class SchedulingConflictPolicy
 {
+    public static bool Covers<T>(IEnumerable<(T Start, T End)> periods, T start, T end)
+        where T : IComparable<T>
+    {
+        if (start.CompareTo(end) >= 0)
+        {
+            throw new ArgumentException("Coverage requires a positive interval.", nameof(end));
+        }
+
+        var coveredThrough = start;
+        foreach (var period in periods.OrderBy(period => period.Start))
+        {
+            if (period.Start.CompareTo(coveredThrough) > 0)
+            {
+                return false;
+            }
+
+            if (period.End.CompareTo(coveredThrough) > 0)
+            {
+                coveredThrough = period.End;
+            }
+
+            if (coveredThrough.CompareTo(end) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static bool Overlaps(
         DateTimeOffset start1,
         DateTimeOffset end1,

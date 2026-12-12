@@ -581,6 +581,23 @@ public sealed class TriageTests
     private static InferenceResult Prediction(double score) =>
         new(new("synthetic-model", "fixture-1", score, 1), null, RequestSent: true);
 
+    [Fact]
+    public async Task RetryingFinalTriageAfterProposalDoesNotRunInferenceOrAddHistory()
+    {
+        var store = new SyntheticStore();
+        Assert.Equal("Triaged", (await store.ProcessAsync()).Status);
+        store.Request.CreateProposal(FixtureProposal(DateTimeOffset.UtcNow));
+
+        var retry = await store.ProcessAsync();
+        Assert.Equal("ProposalSent", retry.Status);
+        Assert.Equal(1, store.PredictionCalls);
+        Assert.Single(store.Assessment!.DecisionHistory);
+
+        var status = (await store.GetStatusAsync(store.AccountId)).Value!;
+        Assert.Equal("Soon", status.UrgencyBand);
+        Assert.Equal("AppointmentProposalAvailable", status.PatientStage);
+    }
+
     private static AppointmentProposal FixtureProposal(DateTimeOffset now) =>
         new(Guid.NewGuid(), Guid.NewGuid(), null, now.AddDays(2), now.AddDays(2).AddMinutes(30), now.AddDays(1));
 

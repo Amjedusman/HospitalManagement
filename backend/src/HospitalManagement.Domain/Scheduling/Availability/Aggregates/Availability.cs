@@ -8,6 +8,7 @@ public sealed class Availability
     public Guid Id { get; private set; }
     public AvailabilityResourceType ResourceType { get; private set; }
     public Guid ResourceId { get; private set; }
+    public Guid? FacilityId { get; private set; }
     public DateTimeOffset Start { get; private set; }
     public DateTimeOffset End { get; private set; }
     public AvailabilityStatus Status { get; private set; }
@@ -23,7 +24,8 @@ public sealed class Availability
         AvailabilityResourceType resourceType,
         Guid resourceId,
         DateTimeOffset start,
-        DateTimeOffset end)
+        DateTimeOffset end,
+        Guid? facilityId = null)
     {
         if (!Enum.IsDefined(resourceType))
         {
@@ -35,11 +37,17 @@ public sealed class Availability
             throw new AvailabilityDomainException("Availability resource id is required.");
         }
 
+        if (facilityId == Guid.Empty || (resourceType == AvailabilityResourceType.Room && facilityId.HasValue))
+        {
+            throw new AvailabilityDomainException("Room availability uses the room's facility. Clinician facility ids must be valid.");
+        }
+
         ValidatePeriod(start, end);
 
         Id = Guid.NewGuid();
         ResourceType = resourceType;
         ResourceId = resourceId;
+        FacilityId = facilityId;
         Start = start;
         End = end;
         Status = AvailabilityStatus.Available;
