@@ -11,6 +11,9 @@ This document records the approved task sequence available at reconciliation. Th
 | Day 1 | Task 1.4 — Structured Clinical Inputs and Catalogue | Implemented. The developer confirmed autocomplete works. Broader regression and target migration checks remain unconfirmed. See [Task 1.4](Project_So_Far.md#day-1-task-14--structured-appointment-request-inputs). |
 | Day 2 | Task 2.1 — Standalone Python ML Inference API | Implemented. The developer reported successful standalone API interactions, including a prediction. See [Task 2.1](Project_So_Far.md#day-2-task-21--standalone-python-ml-inference-api). |
 | Day 2 | Task 2.2 — .NET and FastAPI Integration | Implemented with live triage disabled by default. PostgreSQL and live service verification remain pending. See [Task 2.2](Project_So_Far.md#day-2-task-22--net-and-fastapi-integration). |
+| Day 2 | Task 2.2A — Backend Triage Policy and Patient API Reconciliation | Implemented and source-reviewed. Build, automated tests, and developer verification remain pending. See [Task 2.2A](Project_So_Far.md#day-2-task-22a--backend-triage-policy-and-patient-api-reconciliation). |
+| Day 2 | Task 2.2B — Four-Band Triage Policy and Patient Status Contract | Implemented and source-reviewed. Build, automated tests, and developer verification remain pending. See [Task 2.2B](Project_So_Far.md#day-2-task-22b--four-band-triage-policy-and-patient-status-contract). |
+| Day 2 | Task 2.3 — Patient Triage Experience | Patient status, history labels, and the read-only confirmation check implemented. Score-based emergency guidance awaits clinical approval. See [Task 2.3](Project_So_Far.md#day-2-task-23--patient-triage-experience). |
 | Day 3 | Scope awaiting approval | Unscheduled |
 | Day 4 | Scope awaiting approval | Unscheduled |
 | Day 5 | Scope awaiting approval | Unscheduled |

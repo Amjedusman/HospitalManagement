@@ -76,6 +76,22 @@ internal sealed class TriageInputMapper(TriageOptions options)
     private bool SupportsEmpty(string[] codes, string feature) =>
         codes.Length > 0 || options.ReviewedEmptyListFeatures.Contains(feature, StringComparer.Ordinal);
 
+    internal static bool SameMappedInput(TriageInputSnapshot saved, TriageInputSnapshot current) =>
+        saved.Age == current.Age &&
+        saved.SymptomDurationDays == current.SymptomDurationDays &&
+        saved.VisitType == current.VisitType &&
+        saved.ReasonForVisitCode?.SequenceEqual(current.ReasonForVisitCode, StringComparer.Ordinal) == true &&
+        saved.AllergyStatus?.SequenceEqual(current.AllergyStatus, StringComparer.Ordinal) == true &&
+        SameCodes(saved.SymptomCodes, current.SymptomCodes) &&
+        SameCodes(saved.ChronicConditions, current.ChronicConditions) &&
+        SameCodes(saved.CurrentMedications, current.CurrentMedications) &&
+        SameCodes(saved.Allergies, current.Allergies);
+
+    private static bool SameCodes(IReadOnlyList<string>? saved, IReadOnlyList<string> current) =>
+        saved is not null && saved.Count == current.Count &&
+        saved.OrderBy(code => code, StringComparer.Ordinal)
+            .SequenceEqual(current.OrderBy(code => code, StringComparer.Ordinal), StringComparer.Ordinal);
+
     private static bool IsCode(string? code) => code is { Length: >= 1 and <= 100 } &&
         code.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
 }

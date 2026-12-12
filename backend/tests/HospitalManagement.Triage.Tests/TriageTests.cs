@@ -2,6 +2,9 @@ using System.Net;
 using System.Text.Json;
 using HospitalManagement.Application.Abstractions.Persistence;
 using HospitalManagement.Application.Abstractions.Persistence.Repositories;
+using HospitalManagement.Application.Features.AppointmentRequests;
+using HospitalManagement.Application.Features.AppointmentRequests.DTO.Responses;
+using HospitalManagement.Application.Features.AppointmentRequests.Services;
 using HospitalManagement.Application.Features.Triage;
 using HospitalManagement.Application.Features.Triage.DTO.Requests;
 using HospitalManagement.Application.Features.Triage.DTO.Responses;
@@ -9,6 +12,8 @@ using HospitalManagement.Application.Features.Triage.Interfaces;
 using HospitalManagement.Application.Features.Triage.Services;
 using HospitalManagement.Domain.AppointmentRequests.Aggregates;
 using HospitalManagement.Domain.AppointmentRequests.Enums;
+using HospitalManagement.Domain.AppointmentRequests.Exceptions;
+using HospitalManagement.Domain.AppointmentRequests.Rules;
 using HospitalManagement.Domain.AppointmentRequests.ValueObjects;
 using HospitalManagement.Domain.Patients.Aggregates;
 using HospitalManagement.Domain.Patients.ValueObjects;
@@ -43,6 +48,9 @@ public sealed class TriageTests
         var assessment = context.Model.FindEntityType(typeof(TriageAssessment))!;
         Assert.True(assessment.FindProperty(nameof(TriageAssessment.PredictedDecision))!.IsNullable);
         var history = assessment.FindNavigation(nameof(TriageAssessment.DecisionHistory))!.TargetEntityType;
+        Assert.True(assessment.FindProperty(nameof(TriageAssessment.AssessedAt))!.IsNullable);
+        Assert.True(history.FindProperty("Decision")!.IsNullable);
+        Assert.Equal("jsonb", history.FindProperty("Attempt")!.GetColumnType());
         Assert.Contains(history.GetIndexes(), index => index.IsUnique && index.Properties.Any(property => property.Name == "Sequence"));
         Assert.False(context.Database.HasPendingModelChanges());
     }
@@ -77,6 +85,19 @@ public sealed class TriageTests
     }
 
     [Fact]
+    public async Task DeterministicEmergencyStillRefersIfInferenceWouldFail()
+    {
+        var store = new SyntheticStore(emergency: true)
+        {
+            NextPrediction = new(null, "inference_network_error", true)
+        };
+
+        Assert.Equal("Referred", (await store.ProcessAsync()).Status);
+        Assert.Equal(0, store.PredictionCalls);
+        Assert.Equal("EmergencyReferral", store.PatientStatus().GetProperty("triageOutcome").GetString());
+    }
+
+    [Fact]
     public async Task UnchangedFreeTextDoesNotRetryPredictionOrAppendDuplicateAudit()
     {
         var store = new SyntheticStore(otherText: "synthetic text");
@@ -100,27 +121,351 @@ public sealed class TriageTests
     {
         var store = new SyntheticStore { NextPrediction = new(null, "inference_timeout", true, true) };
         Assert.Equal("PendingManualTriage", (await store.ProcessAsync()).Status);
-        store.NextPrediction = new(new("synthetic-model", "fixture-1", 30, 1), null, RequestSent: true);
-        Assert.Equal("Triaged", (await store.ProcessAsync()).Status);
-        Assert.Equal(TriageDecision.Soon, store.Assessment!.PredictedDecision);
+        store.NextPrediction = new(new("synthetic-model", "fixture-1", 61, 1), null, RequestSent: true);
+        Assert.Equal("Referred", (await store.ProcessAsync()).Status);
+        Assert.Equal(TriageDecision.ReferToClinicalStaff, store.Assessment!.PredictedDecision);
         Assert.Equal(2, store.Assessment.LatestSequence);
         Assert.Null(store.Assessment.DecisionHistory.Single(entry => entry.Sequence == 1).Decision);
     }
 
     [Theory]
-    [InlineData(0, TriageDecision.Routine)]
-    [InlineData(29.9999, TriageDecision.Routine)]
-    [InlineData(30, TriageDecision.Soon)]
-    [InlineData(30.5, TriageDecision.Soon)]
-    [InlineData(60.9999, TriageDecision.Soon)]
-    [InlineData(61, TriageDecision.ReferToClinicalStaff)]
-    [InlineData(100, TriageDecision.ReferToClinicalStaff)]
-    public void ScorePolicyClassifiesEveryApprovedInterval(double score, TriageDecision expected) =>
-        Assert.Equal(expected, TriageDecisionPolicy.Classify(score));
+    [InlineData(0, UrgencyBand.Routine, TriageDecision.Routine)]
+    [InlineData(29.999999999999996, UrgencyBand.Routine, TriageDecision.Routine)]
+    [InlineData(30, UrgencyBand.Soon, TriageDecision.Soon)]
+    [InlineData(60.99999999999999, UrgencyBand.Soon, TriageDecision.Soon)]
+    [InlineData(61, UrgencyBand.Urgent, TriageDecision.ReferToClinicalStaff)]
+    [InlineData(79.99999999999999, UrgencyBand.Urgent, TriageDecision.ReferToClinicalStaff)]
+    [InlineData(80, UrgencyBand.Emergency, TriageDecision.ReferToClinicalStaff)]
+    [InlineData(100, UrgencyBand.Emergency, TriageDecision.ReferToClinicalStaff)]
+    public void ScorePolicyReturnsApprovedBandAndDecision(double score, UrgencyBand expectedBand, TriageDecision expectedDecision)
+    {
+        var (band, decision) = TriageDecisionPolicy.Classify(score);
+        Assert.Equal(expectedBand, band);
+        Assert.Equal(expectedDecision, decision);
+    }
+
+    [Theory]
+    [InlineData(0, UrgencyBand.Routine, TriageDecision.Routine)]
+    [InlineData(30, UrgencyBand.Soon, TriageDecision.Soon)]
+    public async Task RoutineAndSoonPersistAndExposeTheirBand(double score, UrgencyBand band, TriageDecision decision)
+    {
+        var store = new SyntheticStore { NextPrediction = Prediction(score) };
+        Assert.Equal("Triaged", (await store.ProcessAsync()).Status);
+        var assessment = store.Assessment!;
+        var history = Assert.Single(assessment.DecisionHistory);
+        var attempt = history.Attempt!;
+        Assert.Equal(decision, history.Decision);
+        Assert.Equal(decision, assessment.PredictedDecision);
+        Assert.NotNull(assessment.AssessedAt);
+        Assert.Equal(TriageAttemptOutcome.Decided, attempt.Outcome);
+        Assert.Equal(TriageInferenceStatus.Success, attempt.InferenceStatus);
+        Assert.Equal("score_policy_applied", attempt.Reason);
+        Assert.Equal("2.0", attempt.PolicyVersion);
+        Assert.Equal(score, attempt.Score);
+        Assert.NotNull(attempt.CorrelationId);
+        Assert.Equal(band, attempt.Band);
+
+        var json = store.PatientStatus();
+        Assert.Equal("Your appointment request has been processed.", json.GetProperty("triageMessage").GetString());
+        Assert.Equal(decision.ToString(), json.GetProperty("triageOutcome").GetString());
+        Assert.Equal(band.ToString(), json.GetProperty("urgencyBand").GetString());
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("emergencyGuidance").ValueKind);
+
+        await store.ProcessAsync();
+        Assert.Equal(1, store.PredictionCalls);
+        Assert.Single(assessment.DecisionHistory);
+    }
+
+    [Theory]
+    [InlineData(61, UrgencyBand.Urgent)]
+    [InlineData(80, UrgencyBand.Emergency)]
+    [InlineData(100, UrgencyBand.Emergency)]
+    public async Task ScoreBasedReferralExposesItsBandWithoutEmergencyGuidance(double score, UrgencyBand band)
+    {
+        var store = new SyntheticStore { NextPrediction = Prediction(score) };
+        Assert.Equal("Referred", (await store.ProcessAsync()).Status);
+        var history = Assert.Single(store.Assessment!.DecisionHistory);
+        Assert.Equal(TriageDecision.ReferToClinicalStaff, history.Decision);
+        Assert.Equal(TriageInferenceStatus.Success, history.Attempt!.InferenceStatus);
+        Assert.Equal(band, history.Attempt.Band);
+        Assert.False(history.Attempt.EmergencyMatched);
+
+        var status = store.PatientStatus();
+        Assert.Equal("ReferToClinicalStaff", status.GetProperty("triageOutcome").GetString());
+        Assert.Equal(band.ToString(), status.GetProperty("urgencyBand").GetString());
+        Assert.Equal("A member of staff will contact you.", status.GetProperty("triageMessage").GetString());
+        Assert.Equal(JsonValueKind.Null, status.GetProperty("emergencyGuidance").ValueKind);
+    }
+
+    [Fact]
+    public async Task RetryingVersion11PolicyBlockAppendsVersion20Decision()
+    {
+        var store = new SyntheticStore();
+        var blocked = store.PolicyBlock() with { PolicyVersion = "1.1" };
+        store.SeedPolicyBlock(blocked);
+        var original = Assert.Single(store.Assessment!.DecisionHistory);
+
+        Assert.Equal("Triaged", (await store.ProcessAsync()).Status);
+        Assert.Equal(1, store.PredictionCalls);
+        Assert.Same(original, store.Assessment!.DecisionHistory.Single(entry => entry.Sequence == 1));
+        Assert.Equal(blocked, original.Attempt);
+        Assert.Null(original.Decision);
+        var current = store.Assessment.DecisionHistory.Single(entry => entry.Sequence == 2);
+        Assert.Equal("2.0", current.Attempt!.PolicyVersion);
+        Assert.Equal(UrgencyBand.Soon, current.Attempt.Band);
+        Assert.Equal(TriageDecision.Soon, current.Decision);
+    }
+
+    [Fact]
+    public async Task ReorderedMappedCodesDoNotRepeatInference()
+    {
+        var store = new SyntheticStore(additionalSymptom: true);
+        var previous = store.PolicyBlock();
+        var input = previous.Input!;
+        store.SeedPolicyBlock(previous with { Input = input with { SymptomCodes = input.SymptomCodes.Reverse().ToArray() } });
+
+        Assert.Equal("PendingManualTriage", (await store.ProcessAsync()).Status);
+        Assert.Equal("Pending", store.PatientStatus().GetProperty("patientStage").GetString());
+
+        Assert.Equal(0, store.PredictionCalls);
+        Assert.Single(store.Assessment!.DecisionHistory);
+    }
+
+    [Theory]
+    [InlineData("policy-id")]
+    [InlineData("policy-version")]
+    [InlineData("mapping-version")]
+    [InlineData("emergency-version")]
+    [InlineData("model-id")]
+    [InlineData("model-version")]
+    [InlineData("compatibility-evidence")]
+    [InlineData("contract-version")]
+    [InlineData("mapped-input")]
+    [InlineData("missing-input")]
+    [InlineData("incomplete-input")]
+    public async Task ChangedPolicyBlockEvidenceAllowsReevaluation(string field)
+    {
+        var store = new SyntheticStore();
+        var previous = store.PolicyBlock();
+        var input = previous.Input!;
+        store.SeedPolicyBlock(field switch
+        {
+            "policy-id" => previous with { PolicyId = "other-policy" },
+            "policy-version" => previous with { PolicyVersion = "0" },
+            "mapping-version" => previous with { MappingVersion = "old" },
+            "emergency-version" => previous with { EmergencyPolicyVersion = "old" },
+            "model-id" => previous with { ModelId = "old" },
+            "model-version" => previous with { ModelVersion = "old" },
+            "compatibility-evidence" => previous with { ModelCompatibilityEvidence = null },
+            "contract-version" => previous with { ContractVersion = "old" },
+            "mapped-input" => previous with { Input = input with { SymptomDurationDays = 1 } },
+            "missing-input" => previous with { Input = null },
+            "incomplete-input" => previous with { Input = input with { SymptomCodes = null! } },
+            _ => throw new ArgumentOutOfRangeException(nameof(field))
+        });
+
+        await store.ProcessAsync();
+
+        Assert.Equal(1, store.PredictionCalls);
+        Assert.Equal(2, store.Assessment!.DecisionHistory.Count);
+    }
+
+    [Theory]
+    [InlineData(TriageDecision.Routine)]
+    [InlineData(TriageDecision.Soon)]
+    public void HistoricalTriagedStatusWithholdsAnActiveOutcome(TriageDecision decision)
+    {
+        var store = new SyntheticStore();
+        store.SetHistoricalDecision(decision);
+        var status = store.PatientStatus();
+
+        Assert.Equal("Triaged", status.GetProperty("status").GetString());
+        Assert.Equal("Your appointment request has been processed.", status.GetProperty("triageMessage").GetString());
+        Assert.Equal(JsonValueKind.Null, status.GetProperty("triageOutcome").ValueKind);
+        Assert.Equal(JsonValueKind.Null, status.GetProperty("urgencyBand").ValueKind);
+        Assert.Equal(JsonValueKind.Null, status.GetProperty("emergencyGuidance").ValueKind);
+        Assert.Equal(decision, store.Assessment!.PredictedDecision);
+    }
+
+    [Theory]
+    [InlineData("legacy-policy-version", true)]
+    [InlineData("outcome", false)]
+    [InlineData("attempt-missing", false)]
+    [InlineData("nonreferral-decision", false)]
+    [InlineData("inference-used", false)]
+    [InlineData("reason", false)]
+    [InlineData("match", false)]
+    [InlineData("band", false)]
+    [InlineData("policy-id", false)]
+    [InlineData("no-policy-version", false)]
+    [InlineData("emergency-policy-version", false)]
+    [InlineData("guidance", false)]
+    [InlineData("superseded", false)]
+    public async Task OnlyLatestVerifiedEmergencyEvidenceExposesGuidance(string evidence, bool publish)
+    {
+        var store = new SyntheticStore(emergency: true, synthetic: false);
+        var response = await store.ProcessAsync();
+        var initial = Assert.Single(store.Assessment!.DecisionHistory).Attempt!;
+        Assert.Equal(initial.EmergencyGuidance, response.Message);
+        var attempt = evidence switch
+        {
+            "legacy-policy-version" => initial with { PolicyVersion = "1.0" },
+            "outcome" => initial with { Outcome = TriageAttemptOutcome.Blocked },
+            "inference-used" => initial with { InferenceStatus = TriageInferenceStatus.Success },
+            "reason" => initial with { Reason = "score_policy_applied" },
+            "match" => initial with { EmergencyMatched = false },
+            "band" => initial with { Band = null },
+            "policy-id" => initial with { PolicyId = "other-policy" },
+            "no-policy-version" => initial with { PolicyVersion = "" },
+            "emergency-policy-version" => initial with { EmergencyPolicyVersion = null },
+            "guidance" => initial with { EmergencyGuidance = "" },
+            _ => initial
+        };
+        if (evidence == "attempt-missing")
+            store.SetHistoricalDecision(TriageDecision.ReferToClinicalStaff);
+        else if (evidence == "superseded")
+            store.Assessment!.RecordDecision(TriageDecision.ReferToClinicalStaff);
+        else if (evidence == "nonreferral-decision")
+            store.SeedAttempt(attempt, TriageDecision.Routine);
+        else
+            store.SeedAttempt(attempt, evidence == "outcome" ? null : TriageDecision.ReferToClinicalStaff);
+
+        var status = store.PatientStatus();
+        var verified = publish || evidence == "guidance";
+        Assert.Equal(verified ? "EmergencyReferral" : "ReferToClinicalStaff", status.GetProperty("triageOutcome").GetString());
+        Assert.Equal(publish ? initial.EmergencyGuidance : null, status.GetProperty("emergencyGuidance").GetString());
+        Assert.Equal(verified ? "Emergency" : null, status.GetProperty("urgencyBand").GetString());
+        Assert.Equal("A member of staff will contact you.", status.GetProperty("triageMessage").GetString());
+    }
+
+    [Fact]
+    public async Task SyntheticEmergencyGuidanceIsWithheldFromNewAndHistoricalPublicResponses()
+    {
+        var store = new SyntheticStore(emergency: true);
+        var result = await store.ProcessAsync();
+        var attempt = Assert.Single(store.Assessment!.DecisionHistory).Attempt!;
+        Assert.Null(attempt.EmergencyGuidance);
+        Assert.Equal("A member of staff will contact you.", result.Message);
+
+        store.SeedAttempt(attempt with { EmergencyGuidance = FixtureOptions().EmergencyGuidance },
+            TriageDecision.ReferToClinicalStaff);
+        var status = store.PatientStatus();
+        Assert.Equal("EmergencyReferral", status.GetProperty("triageOutcome").GetString());
+        Assert.Equal("Emergency", status.GetProperty("urgencyBand").GetString());
+        Assert.Equal(JsonValueKind.Null, status.GetProperty("emergencyGuidance").ValueKind);
+        Assert.Equal("A member of staff will contact you.", (await store.ProcessAsync()).Message);
+    }
+
+    [Fact]
+    public async Task StaleScoreResultDoesNotWriteAnAssessment()
+    {
+        var store = new SyntheticStore { LockedVersion = 2, NextPrediction = Prediction(100) };
+        Assert.Equal("AwaitingTriage", (await store.ProcessAsync()).Status);
+        Assert.Equal(1, store.PredictionCalls);
+        Assert.Null(store.Assessment);
+    }
+
+    [Fact]
+    public async Task HistoricalReferralDoesNotReclassifyItsStoredScore()
+    {
+        var store = new SyntheticStore { NextPrediction = Prediction(100) };
+        await store.ProcessAsync();
+        var decision = Assert.Single(store.Assessment!.DecisionHistory);
+        store.SeedAttempt(decision.Attempt! with { PolicyVersion = "1.1", Band = null }, TriageDecision.ReferToClinicalStaff);
+
+        var status = store.PatientStatus();
+        Assert.Equal("ReferToClinicalStaff", status.GetProperty("triageOutcome").GetString());
+        Assert.Equal(JsonValueKind.Null, status.GetProperty("urgencyBand").ValueKind);
+        Assert.Equal(JsonValueKind.Null, status.GetProperty("emergencyGuidance").ValueKind);
+        await store.ProcessAsync();
+        Assert.Equal(1, store.PredictionCalls);
+        Assert.Single(store.Assessment!.DecisionHistory);
+    }
+
+    [Theory]
+    [InlineData(true, "UnderTriage")]
+    [InlineData(false, "Submitted")]
+    public void AwaitingTriageProjectsTheConfiguredQueueStage(bool enabled, string stage)
+    {
+        var status = new SyntheticStore().PatientStatus(triageEnabled: enabled);
+        Assert.Equal("AwaitingTriage", status.GetProperty("status").GetString());
+        Assert.Equal(stage, status.GetProperty("patientStage").GetString());
+    }
+
+    [Fact]
+    public void ProposalStageRequiresAnUnexpiredPendingProposalAndAcceptanceIsNotConfirmation()
+    {
+        var store = new SyntheticStore();
+        store.SetHistoricalDecision(TriageDecision.Routine);
+        var now = DateTimeOffset.UtcNow;
+        var proposal = FixtureProposal(now);
+        store.Request.CreateProposal(proposal);
+
+        Assert.Equal("AppointmentProposalAvailable", store.PatientStatus(now: now).GetProperty("patientStage").GetString());
+        Assert.Equal(JsonValueKind.Null, store.PatientStatus(now: proposal.ExpiresAt).GetProperty("patientStage").ValueKind);
+
+        store.Request.AcceptProposal();
+        var accepted = store.PatientStatus();
+        Assert.Equal("Accepted", accepted.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, accepted.GetProperty("patientStage").ValueKind);
+    }
+
+    [Theory]
+    [InlineData(AppointmentRequestStatus.Triaged, TriageDecision.Routine, true)]
+    [InlineData(AppointmentRequestStatus.Triaged, TriageDecision.Soon, true)]
+    [InlineData(AppointmentRequestStatus.Triaged, null, false)]
+    [InlineData(AppointmentRequestStatus.Triaged, TriageDecision.ReferToClinicalStaff, false)]
+    [InlineData(AppointmentRequestStatus.AwaitingTriage, TriageDecision.Soon, false)]
+    [InlineData(AppointmentRequestStatus.Referred, TriageDecision.Routine, false)]
+    public void OrdinaryProposalRequiresTriagedAndAnEligibleDecision(
+        AppointmentRequestStatus status, TriageDecision? decision, bool allowed) =>
+        Assert.Equal(allowed, AppointmentRequestTransitionRule.CanCreateProposal(status, decision));
+
+    [Fact]
+    public void ReferredAggregateRejectsOrdinaryProposal()
+    {
+        var store = new SyntheticStore();
+        store.SetHistoricalDecision(TriageDecision.ReferToClinicalStaff);
+        Assert.Throws<AppointmentRequestDomainException>(() => store.Request.CreateProposal(FixtureProposal(DateTimeOffset.UtcNow)));
+    }
+
+    [Fact]
+    public async Task StatusServiceChecksRoleAndOwnershipBeforeLoadingTriageHistory()
+    {
+        var store = new SyntheticStore { NextPrediction = Prediction(80) };
+        await store.ProcessAsync();
+        var historyReads = store.HistoryReads;
+        Assert.Equal(AppointmentRequestOutcome.NotFound, await store.ReadStatusAsync(store.OtherAccountId));
+        Assert.Equal(AppointmentRequestOutcome.Forbidden, await store.ReadStatusAsync(store.StaffAccountId));
+        Assert.Equal(historyReads, store.HistoryReads);
+        Assert.Equal(AppointmentRequestOutcome.Success, await store.ReadStatusAsync(store.AccountId));
+        Assert.Equal(historyReads + 1, store.HistoryReads);
+    }
+
+    [Fact]
+    public async Task ConfirmationStageRequiresAnOwnedAcceptedRequestAndPositiveConfirmationLookup()
+    {
+        var store = new SyntheticStore();
+        store.SetHistoricalDecision(TriageDecision.Routine);
+        store.Request.CreateProposal(FixtureProposal(DateTimeOffset.UtcNow));
+        Assert.Equal("AppointmentProposalAvailable", (await store.GetStatusAsync(store.AccountId)).Value!.PatientStage);
+        Assert.Equal(0, store.ConfirmationReads);
+        store.Request.AcceptProposal();
+        Assert.Equal(AppointmentRequestOutcome.NotFound, await store.ReadStatusAsync(store.OtherAccountId));
+        Assert.Equal(0, store.ConfirmationReads);
+
+        Assert.Null((await store.GetStatusAsync(store.AccountId)).Value!.PatientStage);
+        store.HasConfirmation = true;
+        var status = (await store.GetStatusAsync(store.AccountId)).Value!;
+        Assert.Equal("Accepted", status.Status);
+        Assert.Equal("AppointmentConfirmed", status.PatientStage);
+        Assert.Equal(2, store.ConfirmationReads);
+    }
 
     [Theory]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
     [InlineData(-1)]
     [InlineData(100.01)]
     public void ScorePolicyRejectsInvalidValues(double score) =>
@@ -233,6 +578,12 @@ public sealed class TriageTests
         new(client, Options.Create(new PythonInferenceOptions { BaseUrl = "http://synthetic.test", TimeoutSeconds = seconds }),
             NullLogger<PythonInferenceClient>.Instance);
 
+    private static InferenceResult Prediction(double score) =>
+        new(new("synthetic-model", "fixture-1", score, 1), null, RequestSent: true);
+
+    private static AppointmentProposal FixtureProposal(DateTimeOffset now) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), null, now.AddDays(2), now.AddDays(2).AddMinutes(30), now.AddDays(1));
+
     private static TriageInputSnapshot FixtureInput()
     {
         var (mapper, request) = Fixture();
@@ -246,14 +597,20 @@ public sealed class TriageTests
         return (mapper, FixtureRequest(Guid.NewGuid(), symptomsOther));
     }
 
-    private static AppointmentRequest FixtureRequest(Guid patientId, string? symptomsOther = null, bool emergency = false)
+    private static readonly Guid AdditionalSymptomId = Guid.Parse("c96bba34-2ae6-49d1-95d5-036c6cbf7114");
+
+    private static AppointmentRequest FixtureRequest(Guid patientId, string? symptomsOther = null,
+        bool emergency = false, bool additionalSymptom = false)
     {
         var reason = new ClinicalOptionSnapshot(Guid.Parse("c96bba34-2ae6-49d1-95d5-036c6cbf7111"), "reason name", "Reason");
         var symptomId = emergency ? "c96bba34-2ae6-49d1-95d5-036c6cbf7113" : "c96bba34-2ae6-49d1-95d5-036c6cbf7112";
         var symptom = new ClinicalOptionSnapshot(Guid.Parse(symptomId), "symptom name", "Symptom");
+        ClinicalOptionSnapshot[] symptoms = additionalSymptom
+            ? [symptom, new(AdditionalSymptomId, "second symptom", "Second symptom")]
+            : [symptom];
         var empty = new ClinicalSelection([], null);
         return new AppointmentRequest(patientId,
-            new VisitDetails(new VisitSelections(new([reason], null), new([symptom], symptomsOther)), 5, null, VisitType.Consultation),
+            new VisitDetails(new VisitSelections(new([reason], null), new(symptoms, symptomsOther)), 5, null, VisitType.Consultation),
             new ClinicalContext(new ClinicalContextSelections(empty, empty, new AllergyReport(AllergyReportStatus.NoKnownAllergies, empty))),
             new AppointmentPreferences(), TriageConsent.Granted());
     }
@@ -266,19 +623,40 @@ public sealed class TriageTests
     }
 
     private sealed class SyntheticStore : IAuthRepository, IPatientProfileRepository, IAppointmentRequestRepository,
+        IAppointmentConfirmationRepository,
         ITriageAssessmentRepository, IUnitOfWork, IClinicalInferenceClient
     {
         private readonly UserAccount _account;
         private readonly Patient _patient;
+        private readonly UserAccount _otherAccount;
+        private readonly Patient _otherPatient;
+        private readonly UserAccount _staffAccount;
         private readonly AppointmentRequest _request;
+        private readonly TriageOptions _options;
         private bool _inTransaction;
 
-        public SyntheticStore(bool emergency = false, string? otherText = null)
+        public SyntheticStore(bool emergency = false, string? otherText = null, bool additionalSymptom = false,
+            bool synthetic = true)
         {
             _account = new(new EmailAddress("fixture@example.test"), new PasswordHash("fixture"), UserRole.Patient);
             _patient = new(_account.Id, new PatientDemographics("Synthetic", "Patient", new DateOnly(1990, 1, 1)),
                 new ContactInformation(_account.Email, new PhoneNumber("+15555550101"), null));
-            _request = FixtureRequest(_patient.Id, otherText, emergency);
+            _otherAccount = new(new EmailAddress("other-fixture@example.test"), new PasswordHash("fixture"), UserRole.Patient);
+            _otherPatient = new(_otherAccount.Id, _patient.Demographics, _patient.ContactInformation);
+            _staffAccount = new(new EmailAddress("staff-fixture@example.test"), new PasswordHash("fixture"), UserRole.StaffMember);
+            _request = FixtureRequest(_patient.Id, otherText, emergency, additionalSymptom);
+            _options = FixtureOptions();
+            if (!synthetic)
+            {
+                _options.SyntheticFixture = false;
+                _options.MappingVersion = "approved-mapping-test";
+                _options.EmergencyPolicyVersion = "approved-emergency-test";
+                _options.ModelCompatibilityEvidence = "approved-model-review-test";
+                _options.EmergencyGuidance = "Test-only stand-in for persisted approved guidance.";
+            }
+            if (additionalSymptom)
+                _options.CatalogueMappings =
+                    [.. _options.CatalogueMappings, new(ClinicalCatalogueCategory.Symptoms, AdditionalSymptomId, "fixture_second")];
             _request.Submit();
             _request.StartValidation();
             _request.RecordValidationOutcome(true);
@@ -286,21 +664,89 @@ public sealed class TriageTests
 
         public uint LockedVersion { get; init; } = 1;
         public int PredictionCalls { get; private set; }
+        public int HistoryReads { get; private set; }
+        public int ConfirmationReads { get; private set; }
+        public bool HasConfirmation { get; set; }
         public TriageAssessment? Assessment { get; private set; }
-        public InferenceResult NextPrediction { get; set; } = new(new("synthetic-model", "fixture-1", 40, 1), null);
+        public AppointmentRequest Request => _request;
+        public Guid AccountId => _account.Id;
+        public Guid OtherAccountId => _otherAccount.Id;
+        public Guid StaffAccountId => _staffAccount.Id;
+        public InferenceResult NextPrediction { get; set; } = Prediction(40);
 
         public Task<TriageResponse> ProcessAsync() =>
-            new ProcessTriageService(this, this, this, this, this, this, FixtureOptions())
+            new ProcessTriageService(this, this, this, this, this, this, _options)
                 .ProcessAsync(_account.Id, _request.Id, default);
 
+        public async Task<AppointmentRequestOutcome> ReadStatusAsync(Guid accountId) =>
+            (await GetStatusAsync(accountId)).Outcome;
+
+        public Task<AppointmentRequestResult<AppointmentRequestStatusResponse>> GetStatusAsync(Guid accountId)
+        {
+            var service = new AppointmentRequestService(this, this, this, null!, null!, null!, this, this,
+                _options, new AppointmentRequestOptions(null), this);
+            return service.GetStatusAsync(accountId, _request.Id, default);
+        }
+
+        public Task<bool> HasConfirmedAppointmentAsync(Guid patientId, Guid requestId, CancellationToken cancellationToken)
+        {
+            Assert.Equal(_patient.Id, patientId);
+            Assert.Equal(_request.Id, requestId);
+            ConfirmationReads++;
+            return Task.FromResult(HasConfirmation);
+        }
+
+        public TriageAttempt PolicyBlock()
+        {
+            var input = Assert.IsType<TriageInputSnapshot>(new TriageInputMapper(_options)
+                .Map(_request, _patient.Demographics.Age).Input);
+            return new(TriageAttemptOutcome.Blocked, TriageInferenceStatus.Success, "score_policy_blocked",
+                TriageDecisionPolicy.Id, TriageDecisionPolicy.Version, _options.MappingVersion, "1.0",
+                Guid.NewGuid(), input, _options.ModelId, _options.ModelVersion, 40, 1, false, [], null,
+                "Synthetic policy blocker.", [], null, false, false,
+                _options.EmergencyPolicyVersion, _options.ModelCompatibilityEvidence);
+        }
+
+        public void SeedPolicyBlock(TriageAttempt attempt)
+        {
+            _request.MarkTriageUnavailable(attempt.Reason);
+            SeedAttempt(attempt);
+        }
+
+        public void SeedAttempt(TriageAttempt attempt, TriageDecision? decision = null)
+        {
+            var assessment = new TriageAssessment(_request.Id);
+            assessment.RecordAttempt(attempt, decision);
+            Assessment = assessment;
+        }
+
+        public void SetHistoricalDecision(TriageDecision decision)
+        {
+            if (_request.Status != AppointmentRequestStatus.Referred)
+                _request.RecordTriageDecision(decision);
+            Assessment = new TriageAssessment(_request.Id, decision);
+        }
+
+        public JsonElement PatientStatus(bool triageEnabled = true, DateTimeOffset? now = null)
+        {
+            var status = PatientTriageStatus.ToResponse(_request, Assessment, triageEnabled, now ?? DateTimeOffset.UtcNow);
+            var json = JsonSerializer.SerializeToElement(status, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            Assert.Equal(new[] { "createdAt", "emergencyGuidance", "patientStage", "requestId", "status", "submittedAt",
+                "triageMessage", "triageOutcome", "updatedAt", "urgencyBand" },
+                json.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal));
+            return json;
+        }
+
         public Task<UserAccount?> GetByEmailAsync(EmailAddress email, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<UserAccount?> GetByIdAsync(Guid accountId, CancellationToken cancellationToken) => Task.FromResult<UserAccount?>(_account);
-        public Task<Patient?> FindByUserAccountIdAsync(Guid accountId, CancellationToken cancellationToken) => Task.FromResult<Patient?>(_patient);
+        public Task<UserAccount?> GetByIdAsync(Guid accountId, CancellationToken cancellationToken) =>
+            Task.FromResult(new[] { _account, _otherAccount, _staffAccount }.SingleOrDefault(account => account.Id == accountId));
+        public Task<Patient?> FindByUserAccountIdAsync(Guid accountId, CancellationToken cancellationToken) =>
+            Task.FromResult(new[] { _patient, _otherPatient }.SingleOrDefault(patient => patient.UserAccountId == accountId));
         public void Add(AppointmentRequest request) => throw new NotSupportedException();
         public void Add(TriageAssessment assessment) => Assessment = assessment;
         public Task<IReadOnlyList<AppointmentRequest>> ListOwnedAsync(Guid patientId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<AppointmentRequest?> FindOwnedAsync(Guid patientId, Guid requestId, CancellationToken cancellationToken) =>
-            Task.FromResult<AppointmentRequest?>(_request);
+            Task.FromResult(patientId == _request.PatientId && requestId == _request.Id ? _request : null);
         public Task<uint?> FindOwnedVersionAsync(Guid patientId, Guid requestId, CancellationToken cancellationToken) =>
             Task.FromResult<uint?>(_inTransaction ? LockedVersion : 1);
         public Task<AppointmentRequest?> FindOwnedForUpdateAsync(Guid patientId, Guid requestId, CancellationToken cancellationToken)
@@ -308,7 +754,11 @@ public sealed class TriageTests
             Assert.True(_inTransaction);
             return Task.FromResult<AppointmentRequest?>(_request);
         }
-        public Task<TriageAssessment?> FindAsync(Guid requestId, bool forUpdate, CancellationToken cancellationToken) => Task.FromResult(Assessment);
+        public Task<TriageAssessment?> FindAsync(Guid requestId, bool forUpdate, CancellationToken cancellationToken)
+        {
+            HistoryReads++;
+            return Task.FromResult(Assessment);
+        }
         public Task<InferenceResult> PredictAsync(InferenceRequest request, CancellationToken cancellationToken)
         {
             Assert.False(_inTransaction);

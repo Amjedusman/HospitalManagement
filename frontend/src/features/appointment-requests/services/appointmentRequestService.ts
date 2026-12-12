@@ -107,7 +107,7 @@ function payload(input: AppointmentRequestInput) {
   }
 }
 
-export interface AppointmentRequestStatus {
+export interface AppointmentRequestLifecycle {
   requestId: string
   status: string
   createdAt: string
@@ -115,9 +115,21 @@ export interface AppointmentRequestStatus {
   submittedAt: string | null
 }
 
-export interface AppointmentRequestDetails extends AppointmentRequestInput, AppointmentRequestStatus {}
+export type UrgencyBand = 'Routine' | 'Soon' | 'Urgent' | 'Emergency'
+export type PatientStage = 'Submitted' | 'UnderTriage' | 'Pending' | 'AppointmentProposalAvailable' | 'AppointmentConfirmed'
+export type TriageOutcome = 'Routine' | 'Soon' | 'ReferToClinicalStaff' | 'EmergencyReferral'
 
-export interface AppointmentRequestSummary extends Omit<AppointmentRequestStatus, 'createdAt'> {
+export interface AppointmentRequestStatus extends AppointmentRequestLifecycle {
+  triageMessage?: string | null
+  triageOutcome?: TriageOutcome | null
+  emergencyGuidance?: string | null
+  urgencyBand?: UrgencyBand | null
+  patientStage?: PatientStage | null
+}
+
+export interface AppointmentRequestDetails extends AppointmentRequestInput, AppointmentRequestLifecycle {}
+
+export interface AppointmentRequestSummary extends Omit<AppointmentRequestLifecycle, 'createdAt'> {
   reasonForVisit: string
 }
 
@@ -170,12 +182,12 @@ export const appointmentRequestService = {
   },
   async saveDraft(accountId: string, requestId: string | undefined, input: AppointmentRequestInput, signal: AbortSignal) {
     const response = requestId
-      ? await apiClient.put<AppointmentRequestStatus>(endpoints.draft(requestId), payload(input), config(accountId, signal))
-      : await apiClient.post<AppointmentRequestStatus>(endpoints.drafts, payload(input), config(accountId, signal))
+      ? await apiClient.put<AppointmentRequestLifecycle>(endpoints.draft(requestId), payload(input), config(accountId, signal))
+      : await apiClient.post<AppointmentRequestLifecycle>(endpoints.drafts, payload(input), config(accountId, signal))
     return response.data
   },
   async submit(accountId: string, requestId: string | undefined, input: AppointmentRequestInput, accuracyConfirmed: boolean, signal: AbortSignal) {
-    const response = await apiClient.post<AppointmentRequestStatus>(
+    const response = await apiClient.post<AppointmentRequestLifecycle>(
       requestId ? endpoints.submitDraft(requestId) : endpoints.root,
       { ...payload(input), accuracyConfirmed },
       config(accountId, signal),

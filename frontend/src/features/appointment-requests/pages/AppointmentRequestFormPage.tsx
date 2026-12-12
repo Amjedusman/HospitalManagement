@@ -4,9 +4,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { accessTokenStore } from '@/features/auth/services/accessTokenStore'
 import type { ApiError } from '@/services/api/apiClient'
 import AppointmentRequestForm from '../components/AppointmentRequestForm'
+import { appointmentRequestStatusKey } from '../hooks/useAppointmentRequestStatus'
 import {
   appointmentRequestService, appointmentRequestsKey, appointmentRequestsPath, useAppointmentAccountId,
-  type AppointmentRequestDetails, type AppointmentRequestInput, type AppointmentRequestStatus, type PreferenceOptions,
+  type AppointmentRequestDetails, type AppointmentRequestInput, type AppointmentRequestLifecycle, type PreferenceOptions,
 } from '../services/appointmentRequestService'
 import styles from '../AppointmentRequests.module.scss'
 
@@ -50,27 +51,25 @@ function RequestEditor({ accountId, requestId, initial }: {
     retry: false,
   })
 
-  const mutation = useMutation<AppointmentRequestStatus, ApiError, WriteRequest>({
+  const mutation = useMutation<AppointmentRequestLifecycle, ApiError, WriteRequest>({
     mutationFn: ({ mode, input, accuracyConfirmed, signal }) => mode === 'draft'
       ? appointmentRequestService.saveDraft(accountId, requestId, input, signal)
       : appointmentRequestService.submit(accountId, requestId, input, accuracyConfirmed, signal),
     gcTime: 0,
     onSuccess: async (request, { mode, signal }) => {
       await queryClient.cancelQueries({ queryKey })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [...queryKey, 'list'], exact: true, refetchType: 'none' }),
+        queryClient.invalidateQueries({ queryKey: [...queryKey, 'detail', request.requestId], exact: true, refetchType: 'none' }),
+        queryClient.invalidateQueries({ queryKey: appointmentRequestStatusKey(accountId, request.requestId),
+          exact: true, refetchType: 'none' }),
+      ])
       if (signal.aborted || accessTokenStore.getAccountId() !== accountId) return
 
       navigate(appointmentRequestsPath + '/' + request.requestId, {
         replace: true,
         state: { saved: mode === 'submit' ? 'submitted' : 'draft' },
       })
-      queryClient.setQueryData([...queryKey, 'status', request.requestId], {
-        requestId: request.requestId,
-        status: request.status,
-        createdAt: request.createdAt,
-        updatedAt: request.updatedAt,
-        submittedAt: request.submittedAt,
-      })
-      void queryClient.invalidateQueries({ queryKey })
     },
     onSettled: () => { pending.current = null },
   })

@@ -5,17 +5,30 @@ namespace HospitalManagement.Domain.Triage.Rules;
 public static class TriageDecisionPolicy
 {
     public const string Id = "appointment-triage";
-    public const string Version = "1.0";
+    public const string Version = "2.0";
 
-    public static TriageDecision Classify(double score)
+    public static (UrgencyBand Band, TriageDecision Decision) Classify(double score)
     {
         if (!double.IsFinite(score) || score is < 0 or > 100)
             throw new ArgumentOutOfRangeException(nameof(score));
 
-        if (score < 30) return TriageDecision.Routine;
-        if (score < 61) return TriageDecision.Soon;
-        return TriageDecision.ReferToClinicalStaff;
+        var band = score switch
+        {
+            < 30 => UrgencyBand.Routine,
+            < 61 => UrgencyBand.Soon,
+            < 80 => UrgencyBand.Urgent,
+            _ => UrgencyBand.Emergency
+        };
+        return (band, DecisionForBand(band));
     }
+
+    public static TriageDecision DecisionForBand(UrgencyBand band) => band switch
+    {
+        UrgencyBand.Routine => TriageDecision.Routine,
+        UrgencyBand.Soon => TriageDecision.Soon,
+        UrgencyBand.Urgent or UrgencyBand.Emergency => TriageDecision.ReferToClinicalStaff,
+        _ => throw new ArgumentOutOfRangeException(nameof(band))
+    };
 
     public static bool RequiresClinicalReferral(TriageDecision decision) =>
         decision == TriageDecision.ReferToClinicalStaff;

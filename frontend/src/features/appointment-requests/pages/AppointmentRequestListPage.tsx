@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import type { ApiError } from '@/services/api/apiClient'
+import { lifecycleLabel } from '../components/triage/triagePresentation'
 import {
   appointmentRequestService, appointmentRequestsKey, appointmentRequestsPath,
   useAppointmentAccountId, type AppointmentRequestSummary,
@@ -33,7 +34,7 @@ function RequestHistory({ accountId }: { accountId: string }) {
         return (
           <li key={request.requestId} className={styles.card}>
             <Link to={path}>{request.reasonForVisit}</Link>
-            <p>{request.status}</p>
+            <p>{lifecycleLabel(request.status)}</p>
             <p className={styles.reference}>{request.requestId}</p>
             <time dateTime={request.updatedAt}>{new Date(request.updatedAt).toLocaleString()}</time>
             {request.status === 'Draft' && <div><Link to={path + '/draft'}>Resume draft</Link></div>}

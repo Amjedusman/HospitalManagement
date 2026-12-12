@@ -1,4 +1,6 @@
 using HospitalManagement.Domain.AppointmentRequests.Enums;
+using HospitalManagement.Domain.Triage.Enums;
+using HospitalManagement.Domain.Triage.Rules;
 
 namespace HospitalManagement.Domain.AppointmentRequests.Rules;
 
@@ -20,8 +22,9 @@ public static class AppointmentRequestTransitionRule
             or AppointmentRequestStatus.Referred
             or AppointmentRequestStatus.ProposalSent;
 
-    public static bool CanCreateProposal(AppointmentRequestStatus status) =>
-        status is AppointmentRequestStatus.Triaged or AppointmentRequestStatus.Referred;
+    public static bool CanCreateProposal(AppointmentRequestStatus status, TriageDecision? decision) =>
+        status == AppointmentRequestStatus.Triaged &&
+        decision is { } value && TriageDecisionPolicy.CanProceedToProposal(value);
 
     public static bool CanRespondToProposal(AppointmentRequestStatus status) =>
         status == AppointmentRequestStatus.ProposalSent;

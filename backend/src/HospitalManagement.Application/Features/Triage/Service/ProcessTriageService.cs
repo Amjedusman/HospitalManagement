@@ -6,6 +6,7 @@ using HospitalManagement.Application.Features.Triage.Interfaces;
 using HospitalManagement.Domain.AppointmentRequests.Aggregates;
 using HospitalManagement.Domain.AppointmentRequests.Enums;
 using HospitalManagement.Domain.Triage.Aggregates;
+using HospitalManagement.Domain.Triage.Entities;
 using HospitalManagement.Domain.Triage.Enums;
 using HospitalManagement.Domain.Triage.Rules;
 using HospitalManagement.Domain.Triage.ValueObjects;
@@ -19,6 +20,7 @@ internal sealed class ProcessTriageService(
     TriageOptions options) : IProcessTriageService
 {
     private const string ContractVersion = "1.0";
+    private const string ScorePolicyBlocked = "score_policy_blocked";
 
     public async Task<TriageResponse> ProcessAsync(Guid accountId, Guid requestId, CancellationToken cancellationToken)
     {
@@ -34,15 +36,16 @@ internal sealed class ProcessTriageService(
         if (version is null || request is null) return new(TriageResponseOutcome.NotFound, requestId);
 
         if (request.Status == AppointmentRequestStatus.Referred)
-            return Current(request, LatestAttempt(await assessments.FindAsync(requestId, forUpdate: false, cancellationToken)));
+            return Current(request, PatientTriageStatus.LatestEntry(
+                await assessments.FindAsync(requestId, forUpdate: false, cancellationToken)));
         if (request.TriagedAt.HasValue || request.Status == AppointmentRequestStatus.Triaged)
             return Current(request, null);
         if (!IsEligible(request)) return new(TriageResponseOutcome.Ineligible, requestId);
         if (!options.Enabled) return Current(request, null);
 
         var assessment = await assessments.FindAsync(requestId, forUpdate: false, cancellationToken);
-        var latest = LatestAttempt(assessment);
-        var (attempt, decision) = await EvaluateAsync(request, patient.Demographics.Age, latest, cancellationToken);
+        var latest = PatientTriageStatus.LatestEntry(assessment);
+        var (attempt, decision) = await EvaluateAsync(request, patient.Demographics.Age, latest?.Attempt, cancellationToken);
         if (attempt is null) return Current(request, latest);
 
         return await PersistAsync(request, version.Value, assessment?.LatestSequence ?? 0,
@@ -73,10 +76,10 @@ internal sealed class ProcessTriageService(
         if (emergency.RequiresEmergencyHandling)
             return (result with
             {
-                Outcome = TriageAttemptOutcome.Decided, Reason = "emergency_catalogue_match",
+                Outcome = TriageAttemptOutcome.Decided, Reason = PatientTriageStatus.EmergencyMatchReason,
                 MatchedRules = emergency.MatchedSymptoms.ToArray(), Band = UrgencyBand.Emergency,
                 Explanation = "An approved symptom catalogue rule matched.",
-                EmergencyGuidance = emergency.Guidance
+                EmergencyGuidance = options.SyntheticFixture ? null : emergency.Guidance
             }, TriageDecision.ReferToClinicalStaff);
 
         var (input, blockReason) = mapper.Map(request, age);
@@ -88,6 +91,9 @@ internal sealed class ProcessTriageService(
 
         if (latest?.Reason == "model_version_unreviewed" && latest.MappingVersion == options.MappingVersion &&
             latest.ModelCompatibilityEvidence == options.ModelCompatibilityEvidence)
+            return (null, null);
+
+        if (SamePolicyBlock(latest, input))
             return (null, null);
 
         var correlationId = Guid.NewGuid();
@@ -119,12 +125,15 @@ internal sealed class ProcessTriageService(
             return (SameBlock(latest, result) ? null : result, null);
         }
 
-        var decision = TriageDecisionPolicy.Classify(score.Score);
+        var (band, decision) = TriageDecisionPolicy.Classify(score.Score);
         return (result with
         {
-            Outcome = TriageAttemptOutcome.Decided, InferenceStatus = TriageInferenceStatus.Success,
-            CorrelationId = correlationId, Input = input, Reason = "score_policy_applied", ModelId = score.ModelId,
+            Outcome = TriageAttemptOutcome.Decided,
+            InferenceStatus = TriageInferenceStatus.Success,
+            CorrelationId = correlationId, Input = input, ModelId = score.ModelId,
             ModelVersion = score.ModelVersion, Score = score.Score, LatencyMs = score.LatencyMs,
+            Band = band,
+            Reason = PatientTriageStatus.ScoreDecisionReason,
             Explanation = "The approved score policy determined the workflow outcome.",
             Factors = ["model_urgency_score"]
         }, decision);
@@ -144,7 +153,7 @@ internal sealed class ProcessTriageService(
             var currentVersion = await requests.FindOwnedVersionAsync(original.PatientId, original.Id, cancellationToken);
             var assessment = await assessments.FindAsync(request.Id, forUpdate: true, cancellationToken);
             if (!IsEligible(request) || currentVersion != version || (assessment?.LatestSequence ?? 0) != sequence)
-                return Current(request, LatestAttempt(assessment));
+                return Current(request, PatientTriageStatus.LatestEntry(assessment));
 
             if (assessment is null)
             {
@@ -160,23 +169,21 @@ internal sealed class ProcessTriageService(
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await unitOfWork.CommitTransactionAsync(cancellationToken);
             committed = true;
-            return Current(request, attempt);
+            return Current(request, PatientTriageStatus.LatestEntry(assessment));
         }
         catch (TriageWriteConflictException)
         {
             await unitOfWork.RollbackTransactionAsync(CancellationToken.None);
             var current = await requests.FindOwnedAsync(original.PatientId, original.Id, cancellationToken);
             var assessment = await assessments.FindAsync(original.Id, forUpdate: false, cancellationToken);
-            return current is null ? new(TriageResponseOutcome.NotFound, original.Id) : Current(current, LatestAttempt(assessment));
+            return current is null ? new(TriageResponseOutcome.NotFound, original.Id)
+                : Current(current, PatientTriageStatus.LatestEntry(assessment));
         }
         finally
         {
             if (!committed) await unitOfWork.RollbackTransactionAsync(CancellationToken.None);
         }
     }
-
-    private static TriageAttempt? LatestAttempt(TriageAssessment? assessment) =>
-        assessment?.DecisionHistory.MaxBy(entry => entry.Sequence)?.Attempt;
 
     private static bool IsEligible(AppointmentRequest request) =>
         (request.Status is AppointmentRequestStatus.AwaitingTriage or AppointmentRequestStatus.PendingManualTriage) &&
@@ -189,15 +196,27 @@ internal sealed class ProcessTriageService(
         latest.ModelCompatibilityEvidence == next.ModelCompatibilityEvidence &&
         latest.RequiresFreeTextReview == next.RequiresFreeTextReview;
 
-    private static TriageResponse Current(AppointmentRequest request, TriageAttempt? attempt)
-    {
-        var message = request.Status switch
+    private bool SamePolicyBlock(TriageAttempt? latest, TriageInputSnapshot input) =>
+        latest is
         {
-            AppointmentRequestStatus.PendingManualTriage or AppointmentRequestStatus.AwaitingTriage =>
-                "Your request is still being processed.",
-            AppointmentRequestStatus.Referred => attempt?.EmergencyGuidance ?? "A member of staff will contact you.",
-            _ => null
-        };
-        return new(TriageResponseOutcome.Current, request.Id, request.Status.ToString(), message, request.UpdatedAt);
+            Outcome: TriageAttemptOutcome.Blocked,
+            InferenceStatus: TriageInferenceStatus.Success,
+            Reason: ScorePolicyBlocked,
+            PolicyId: TriageDecisionPolicy.Id,
+            PolicyVersion: TriageDecisionPolicy.Version,
+            ContractVersion: ContractVersion,
+            Input: { } savedInput
+        } &&
+        latest.MappingVersion == options.MappingVersion &&
+        latest.EmergencyPolicyVersion == options.EmergencyPolicyVersion &&
+        latest.ModelId == options.ModelId &&
+        latest.ModelVersion == options.ModelVersion &&
+        latest.ModelCompatibilityEvidence == options.ModelCompatibilityEvidence &&
+        TriageInputMapper.SameMappedInput(savedInput, input);
+
+    private static TriageResponse Current(AppointmentRequest request, TriageDecisionHistory? latest)
+    {
+        var (_, message, guidance, _) = PatientTriageStatus.Describe(request.Status, latest);
+        return new(TriageResponseOutcome.Current, request.Id, request.Status.ToString(), guidance ?? message, request.UpdatedAt);
     }
 }

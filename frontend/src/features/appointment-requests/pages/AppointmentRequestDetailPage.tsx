@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import type { ApiError } from '@/services/api/apiClient'
+import TriageStatus from '../components/triage/TriageStatus'
+import { useAppointmentRequestStatus } from '../hooks/useAppointmentRequestStatus'
 import {
   allergyText, pregnancyStatuses, selectionText, appointmentRequestService, appointmentRequestsKey, appointmentRequestsPath,
-  useAppointmentAccountId, visitTypes, type AppointmentRequestDetails, type AppointmentRequestStatus,
+  useAppointmentAccountId, visitTypes, type AppointmentRequestDetails,
   type PreferenceOptions,
 } from '../services/appointmentRequestService'
 import styles from '../AppointmentRequests.module.scss'
@@ -17,18 +19,13 @@ function RequestDetail({ accountId, requestId }: { accountId: string; requestId:
     gcTime: 0,
     retry: false,
   })
-  const current = useQuery<AppointmentRequestStatus, ApiError>({
-    queryKey: [...key, 'status', requestId],
-    queryFn: ({ signal }) => appointmentRequestService.status(accountId, requestId, signal),
-    enabled: detail.isSuccess,
-    gcTime: 0,
-    retry: false,
-  })
+  const current = useAppointmentRequestStatus(accountId, requestId, detail.isSuccess)
+  const statusDenied = current.error?.status === 401 || current.error?.status === 403 || current.error?.status === 404
   const selected = detail.data?.appointmentPreferences
   const options = useQuery<PreferenceOptions, ApiError>({
     queryKey: [...key, 'options'],
     queryFn: ({ signal }) => appointmentRequestService.options(accountId, signal),
-    enabled: !!(selected?.preferredDoctorId || selected?.preferredFacilityId),
+    enabled: !statusDenied && !!(selected?.preferredDoctorId || selected?.preferredFacilityId),
     gcTime: 0,
     retry: false,
   })
@@ -44,6 +41,11 @@ function RequestDetail({ accountId, requestId }: { accountId: string; requestId:
     )
   }
 
+  if (statusDenied) {
+    return <p role="alert">{current.error?.status === 404 ? 'Appointment request not found.' :
+      'This appointment request is unavailable for your current session.'}</p>
+  }
+
   const { visitDetails, clinicalContext, appointmentPreferences } = detail.data
   const status = current.data?.status ?? detail.data.status
 
@@ -53,12 +55,15 @@ function RequestDetail({ accountId, requestId }: { accountId: string; requestId:
       {location.state?.saved === 'draft' && <p role="status">Draft saved.</p>}
       <section className={styles.card}>
         <h2>Current status</h2>
-        <p>{status}</p>
+        {current.data && <TriageStatus current={current.data} />}
+        {current.isPending && <p role="status">Loading current status…</p>}
         <p className={styles.reference}>Reference {detail.data.requestId}</p>
         <p>Last updated {new Date(current.data?.updatedAt ?? detail.data.updatedAt).toLocaleString()}</p>
-        {current.isError && <p role="alert">Unable to refresh the current status.</p>}
+        {current.isError && <p role="alert">{current.data
+          ? 'Unable to refresh the status. Showing the last known result.'
+          : 'Unable to load the current status.'}</p>}
         <button type="button" disabled={current.isFetching} onClick={() => void current.refetch()}>
-          {current.isFetching ? 'Refreshing status…' : 'Refresh status'}
+          {current.isFetching ? 'Refreshing status…' : current.isError ? 'Retry status check' : 'Refresh status'}
         </button>
         {status === 'Draft' && <div><Link to={appointmentRequestsPath + '/' + requestId + '/draft'}>Resume draft</Link></div>}
       </section>

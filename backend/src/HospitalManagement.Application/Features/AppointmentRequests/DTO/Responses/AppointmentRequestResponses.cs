@@ -5,7 +5,8 @@ public sealed record AppointmentRequestSummary(
 
 public sealed record AppointmentRequestStatusResponse(
     Guid RequestId, string Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, DateTimeOffset? SubmittedAt,
-    string? TriageMessage = null);
+    string? TriageMessage = null, string? TriageOutcome = null, string? EmergencyGuidance = null,
+    string? UrgencyBand = null, string? PatientStage = null);
 
 public sealed record AppointmentRequestDetails(
     Guid RequestId, string Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, DateTimeOffset? SubmittedAt,

@@ -3,6 +3,8 @@ using HospitalManagement.Application.Abstractions.Persistence.Repositories;
 using HospitalManagement.Application.Features.AppointmentRequests.DTO.Requests;
 using HospitalManagement.Application.Features.AppointmentRequests.DTO.Responses;
 using HospitalManagement.Application.Features.AppointmentRequests.Interfaces;
+using HospitalManagement.Application.Features.Triage;
+using HospitalManagement.Application.Features.Triage.Services;
 using HospitalManagement.Domain.AppointmentRequests.Aggregates;
 using HospitalManagement.Domain.AppointmentRequests.Enums;
 using HospitalManagement.Domain.AppointmentRequests.ValueObjects;
@@ -18,6 +20,8 @@ internal sealed class AppointmentRequestService(
     IAppointmentPreferenceRepository _appointmentPreferenceRepository,
     IAppointmentClinicalCatalogueRepository catalogue,
     ITriageAssessmentRepository assessments,
+    IAppointmentConfirmationRepository confirmations,
+    TriageOptions triageOptions,
     AppointmentRequestOptions options,
     IUnitOfWork unitOfWork) : IAppointmentRequestService
 {
@@ -59,19 +63,13 @@ internal sealed class AppointmentRequestService(
         var (outcome, request) = await FindOwnedRequestAsync(accountId, requestId, cancellationToken);
         if (request is null) return new(outcome);
 
-        string? message = null;
-        if (request.Status is AppointmentRequestStatus.PendingManualTriage or AppointmentRequestStatus.AwaitingTriage)
-            message = "Your request is still being processed.";
-        if (request.Status == AppointmentRequestStatus.Referred)
-        {
-            var assessment = await assessments.FindAsync(request.Id, forUpdate: false, cancellationToken);
-            message = assessment?.DecisionHistory.MaxBy(entry => entry.Sequence)?.Attempt?.EmergencyGuidance
-                ?? "A member of staff will contact you.";
-        }
-
-        var status = new AppointmentRequestStatusResponse(
-            request.Id, request.Status.ToString(), request.CreatedAt, request.UpdatedAt, request.SubmittedAt, message);
-        return new(outcome, status);
+        var assessment = request.Status is AppointmentRequestStatus.Triaged or AppointmentRequestStatus.Referred
+            ? await assessments.FindAsync(request.Id, forUpdate: false, cancellationToken)
+            : null;
+        var hasConfirmedAppointment = request.Status == AppointmentRequestStatus.Accepted &&
+            await confirmations.HasConfirmedAppointmentAsync(request.PatientId, request.Id, cancellationToken);
+        return new(outcome, PatientTriageStatus.ToResponse(
+            request, assessment, triageOptions.Enabled, DateTimeOffset.UtcNow, hasConfirmedAppointment));
     }
 
     public async Task<AppointmentRequestResult<AppointmentRequestPreferenceOptions>> GetOptionsAsync(

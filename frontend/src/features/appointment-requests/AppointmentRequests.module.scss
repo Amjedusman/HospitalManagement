@@ -60,6 +60,23 @@
   }
 }
 
+.statusTitle {
+  margin: v.$spacing-2 0;
+  font-size: v.$font-size-lg;
+}
+
+.emergencyStatus {
+  padding: v.$spacing-2 v.$spacing-3;
+  border-inline-start: 0.25rem solid v.$color-danger;
+  background: v.$color-background;
+  overflow-wrap: anywhere;
+}
+
+.emergencyGuidance {
+  font-weight: 600;
+  white-space: pre-line;
+}
+
 .steps,
 .actions {
   display: flex;

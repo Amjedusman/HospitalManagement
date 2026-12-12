@@ -241,12 +241,12 @@ The model was trained on synthetic educational data. Local metadata names `patie
 
 **Status:** Implemented with live triage disabled by default. PostgreSQL migration application, real FastAPI interoperability, and end-to-end behavior remain pending developer verification.
 
-**Automated verification.** The .NET Release build succeeded and all 26 tests passed, including 25 triage tests. The triage suite exercised the synthetic HTTP contract, score boundaries, emergency bypass, free-text and model-version blocks, timeout and retry, stale-attempt protection, EF history insertion tracking, and migration snapshot consistency without opening a database connection. The build emitted NuGet warnings `NU1903` and `NU1510` and VS Code project-data cache warnings from the sandbox.
+**Historical automated verification.** Before Task 2.2A, the .NET Release build succeeded and all 26 tests passed, including 25 triage tests. Those results apply to the Task 2.2 implementation. The build emitted NuGet warnings `NU1903` and `NU1510` and VS Code project-data cache warnings from the sandbox.
 
 - Both submission routes commit at `AwaitingTriage` before the API starts one inline attempt in a fresh DI scope. Patients can use `POST /api/appointment-requests/{requestId}/triage` for an eligible request they own. Client cancellation or shutdown can leave a committed request eligible for retry. Inline dispatch provides no delivery guarantee across a process stop. The public status provides a processing message while pending and approved guidance for deterministic emergency referrals.
 - The Application service builds the Task 2.1 contract from stored catalogue IDs and approved category mappings. Infrastructure checks `GET /v1/models` for the reviewed model, then posts the typed payload to `/v1/triage/predict`. An opaque UUID identifies each prediction. The configured timeout covers model discovery, prediction, and response reading. The client validates the correlation, score, latency, success status, and model metadata. Technical diagnostics omit request and response bodies.
 - Deterministic emergency rules match exact persisted symptom catalogue IDs and skip Python. Symptom Other text requires clinical review even when catalogue selections are present. Catalogue matching cannot evaluate free-text-only emergency symptoms. Any unsupported Other text, unmapped value, missing required input, or invalid clinical configuration blocks automatic inference and leaves the request pending. Transient failures can be explicitly retried. Unchanged clinical blockers avoid repeat prediction calls.
-- Policy `appointment-triage` version `1.0` maps `[0, 30)` to Routine, `[30, 61)` to Soon, and `[61, 100]` to clinical referral. Model-based decisions have no urgency band. A deterministic emergency match alone produces the Emergency band. See the [approved integration decisions](../architecture/Architecture_Decisions.md).
+- The [approved integration decisions](../architecture/Architecture_Decisions.md) record the current four-band policy from Task 2.2B.
 - `20261211120000_PersistTriageAttempts` extends the existing assessment and owned history. Attempts retain sequence, outcome, evaluation time, policy and mapping versions, reviewed model evidence, inference contract and correlation, eligible de-identified inputs, and applicable inference or emergency data. PostgreSQL `xmin`, the existing advisory lock, and the latest history sequence guard both emergency and model-based commits. The migration requires resolution of any legacy duplicate assessments, and a downgrade stops if recorded attempts would be lost.
 
 **Configuration.** Set `PythonService:BaseUrl` and `PythonService:TimeoutSeconds` externally. Enable live triage only after supplying reviewed catalogue and enum mappings, emergency rules and patient guidance, and compatible model ID, version, and review evidence under `Triage`. Clinical settings load at startup. Update the mapping or evidence version and restart after resolving a model compatibility block. The checked-in setting is disabled. The [synthetic mapping fixture](../../backend/tests/HospitalManagement.Triage.Tests/Fixtures/triage.synthetic.json) is suitable only for Development with the synthetic test transport. Python connectivity alone is insufficient.
@@ -254,16 +254,81 @@ The model was trained on synthetic educational data. Local metadata names `patie
 **Developer verification checklist**
 
 1. Use a disposable PostgreSQL environment with an existing migration baseline or a fresh database. Apply the pending migrations according to project procedure. Check retained legacy history IDs and sequences and confirm the catalogue prerequisites and PortalSettings are in place. Import the synthetic mapping into Development, seed its three catalogue IDs, and use a stub that advertises the fixture model at `/v1/models` and echoes the request UUID at `/v1/triage/predict`. Use synthetic patient records only.
-2. Use both direct submission and draft submission. Verify one post-commit attempt each, Routine and Soon at scores immediately before and at 30, and referral at 61. Confirm any score of 100 still uses ordinary referral guidance. A matching emergency catalogue choice must refer and show synthetic guidance while the stub is unavailable.
+2. Use both direct submission and draft submission. Verify one post-commit attempt each. Follow the Task 2.2B checks below for the current score policy and patient-facing status.
 3. Check missing consent, a draft, a non-Patient account, and a different patient's request. Verify the applicable API denial and no inference or data changes. Submit symptom Other text, an unmapped ID from the catalogue, or an absent duration or allergy status. Verify pending status and no prediction payload, including on a retry with unchanged input.
 4. Simulate unavailability, timeout, and an invalid response. Confirm pending status and an audit entry without a fabricated decision. Retry a transient failure after restoring stub availability and check that both entries remain. Cancel or interrupt dispatch after submission commits and confirm the saved request can still be retried.
 5. Overlap attempts for one request and delay a response until a newer outcome is committed. Confirm only a current result appends history and updates status. Inspect the persisted audit and outbound payload for direct identifiers or Other text. Verify the submission, retry, and status responses expose no internal score or audit data.
 
 The synthetic model and fixture establish no clinical validity. Exact real emergency mappings, approved guidance, and handling for free-text-only symptoms remain operational prerequisites.
 
+## Day 2 Task 2.2A — Backend Triage Policy and Patient API Reconciliation
+
+**Status.** Implemented and source-reviewed. Task 2.2B supersedes the version `1.1` score policy. The checks below describe the historical version `1.1` behavior.
+
+- Policy `appointment-triage` version `1.1` records successful inference below 61 as a policy-blocked attempt and leaves the request in `PendingManualTriage` without a decision or band. Scores from 61 to 100 refer to clinical staff without a band. A policy-blocked retry makes another inference call only when the reviewed policy or mapping evidence, model or contract identity, or de-identified mapped input changes. Deterministic emergency evaluation still precedes inference.
+- The owner-only status endpoint adds nullable `triageOutcome` and `emergencyGuidance` alongside the existing lifecycle `status` and `triageMessage`. An ordinary referral returns `ReferToClinicalStaff`. A verified deterministic emergency in the latest history entry returns `EmergencyReferral` and persisted guidance. Historical Routine and Soon decisions and their lifecycle state remain intact. The API withholds those outcomes and returns a generic message for `Triaged` requests.
+- The existing `PersistTriageAttempts` schema supports the version `1.1` history. Task 2.2A added no migration.
+
+**Developer verification checklist**
+
+1. Use a disposable PostgreSQL database with the existing Task 2.2 migration and the synthetic mapping and inference fixture. Sign in as the request owner, a different patient, and a non-Patient account.
+2. Submit requests and return synthetic scores just below 61, at 61, and at 100. Expect a pending request with a successful, policy-blocked audit below 61, and ordinary referrals at 61 and 100. Verify no decision or band below 61 and no model-based band for referrals.
+3. Retry the blocked request with the same mapping, policy, model, and mapped input. Expect no new prediction call or history entry. In the disposable environment, change the reviewed mapping version and restart. Expect one new attempt on retry. Check that both entries remain in history and that a transient timeout still permits retry.
+4. Check the status response for pending, ordinary referral, verified deterministic emergency, and a historical Routine or Soon record. Verify that only the deterministic match returns emergency guidance, the historical lifecycle remains `Triaged`, and every public response excludes internal scores, model metadata, snapshots, and reasons. Check that another patient receives `404` and the non-Patient role receives `403`.
+
+## Day 2 Task 2.2B — Four-Band Triage Policy and Patient Status Contract
+
+**Status.** Implemented and source-reviewed. Build, automated tests, PostgreSQL checks, and runtime verification have not been run for this task.
+
+- Policy `appointment-triage` version `2.0` records Routine for `[0,30)`, Soon for `[30,61)`, Urgent for `[61,80)`, and Emergency for `[80,100]`. Routine and Soon become `Triaged`. Urgent and Emergency become `Referred`. The existing request version, advisory lock, and audit sequence still protect writes. A request blocked under version `1.1` can be explicitly retried. History remains append-only and reads never recalculate earlier bands.
+- The owner-only status endpoint adds nullable `urgencyBand` and `patientStage`. It presents `AwaitingTriage` as `UnderTriage` when enabled and as `Submitted` otherwise. `UnderTriage` describes the queue stage. Only a pending, unexpired proposal is shown as available. Appointment confirmation requires a future read of a confirmed appointment.
+- Deterministic emergency matches still bypass inference and return their approved persisted guidance. Score-based Emergency exposes its band with ordinary referral copy and null emergency guidance. Task 2.3 must cover both sources and display approved instructions to contact emergency services immediately. Add only the backend API or configuration support needed to supply approved score-based guidance in that task.
+- Ordinary proposals require `Triaged` and an eligible Routine or Soon decision. Scheduling, proposal generation, booking, and clinical escalation remain deferred. Live triage defaults to disabled and still requires approved emergency configuration and reviewed model compatibility and mappings.
+- No new EF migration is required. The existing migration and snapshot map the band and provenance through the JSONB attempt and already support the decision values.
+
+**Developer verification checklist**
+
+1. From `backend`, run `dotnet build HospitalManagement.sln -c Release` and `dotnet test HospitalManagement.sln -c Release`. Confirm the boundary, invalid-score, retry, authorization, serialization, and EF snapshot tests.
+2. On a disposable PostgreSQL database with the existing Task 2.2 migration, use the synthetic fixture. Submit one request for each band. Verify the expected decision and lifecycle, the recorded band and version, and one audit entry per accepted attempt. Verify that two concurrent attempts cannot overwrite the current result.
+3. Retry an eligible version `1.1` blocked request. Verify the prior history remains intact and the new attempt records version `2.0`. Confirm unchanged blockers do not lead to duplicate attempts. Compare a score-based Emergency referral with a deterministic match while inference is unavailable. Verify only the deterministic match sends guidance and the public payload contains no score or audit metadata.
+4. Check the owner, a different patient, and a non-Patient account. Verify the expected successful response, `404`, and `403`. Verify queue and pending stages, proposal expiry, and that an accepted proposal does not display confirmation. Confirm a referred request cannot use the ordinary proposal transition.
+
+## Day 2 Task 2.3 — Patient Triage Experience
+
+**Implementation.** The existing request detail route now presents the patient stage, all four urgency bands, referrals, and approved deterministic guidance. It keeps the visit, clinical context, and appointment preferences. The form fetches status from the backend after navigation, and the request history uses readable lifecycle labels with links to details.
+
+- The frontend consumes `GET /api/appointment-requests/{requestId}/status` through the account-scoped Axios and TanStack Query flow. It polls every eight seconds during submission, validation, or an enabled triage queue stage. Polling pauses in background tabs and stops on errors, manual-review pending, and completed, terminal, or actionable states. Manual refresh checks status. The UI has no triage retry button because the status response has no verified retry-eligibility field.
+- Deterministic emergency outcomes display verified persisted guidance when available. The backend withholds synthetic fixture wording in the status, submission, and retry responses. Score-based Emergency remains distinguishable and returns null guidance. **Exact score-based emergency wording remains blocked pending explicit clinical approval.**
+- The status projection still requires a pending, unexpired proposal to show availability. It returns `AppointmentConfirmed` only for an owned accepted request with a persisted confirmed appointment linked to the same request and patient and a confirmation timestamp. This change adds a read-only query and no migration. The availability of qualifying appointment records in the developer's database remains unverified.
+
+**Verification.** The frontend production build passed through `npm.cmd run build` after PowerShell blocked the `npm.ps1` launcher. TypeScript and Vite completed. Developer browser and application checks remain pending. No backend build, test, database, migration, or runtime commands were run for Task 2.3.
+
+### Developer verification checklist
+
+Use a disposable environment with the existing schema, an owner Patient account, a second Patient account, and a non-Patient account. Use supported synthetic or developer-prepared records for outcomes, proposals, and appointments. Use only formally approved deterministic guidance when verifying the public guidance text.
+
+| Scenario and precondition | Action | Expected result |
+| --- | --- | --- |
+| Valid new request and resumable draft | Submit through both paths. | The existing detail route opens and makes a fresh status request. The visit and preferences remain visible. |
+| Submitted or validating request, enabled queue, and disabled queue | Open each request. | Submission and validation display Submitted. An enabled queue displays Under Triage as awaiting review. A disabled queue displays Submitted. |
+| Request pending manual review | Open details and select Refresh status. | Pending and its processing message are visible. Automatic polling stops. Refresh sends a status GET. |
+| Verified Routine and Soon results | Open both requests. | The labels are distinct and copy gives no impression that a proposal already exists. |
+| Verified Urgent and ordinary referral results | Open both requests. | Urgent and Referred to Clinical Staff use distinct titles and the approved referral copy. |
+| Deterministic match with approved persisted text and a development fixture match | Open each emergency status. | The approved persisted text is shown for the verified record. Synthetic instructions stay hidden. |
+| Score-based Emergency | Open the request. | Emergency and referral remain visible. The API guidance is null and the portal displays no clinical instruction. |
+| Pending proposal before and at its expiry | Refresh before and after expiry. | Proposal Available appears only before expiry. No date or appointment is fabricated. |
+| Accepted request with absent, mismatched, and qualifying confirmed appointment rows | Open each status as its owner. | Only a confirmed appointment with matching request and patient IDs and a confirmation timestamp produces Appointment Confirmed. |
+| History with drafts, referrals, completed triage, and terminal requests | Open history and select each link. | Lifecycle labels match the list data and links lead to the correct details. |
+| Enabled queue followed by pending, referral, actionable, or terminal state | Observe status requests, including in a background tab. | Status polls about every eight seconds in the foreground while eligible, pauses in the background, and stops at the next nonprogressing state. |
+| Pending request with or without server-side retry eligibility | Inspect the page and use Refresh status repeatedly. | No clinical retry button or automatic retry POST appears. Refresh is disabled while a status request is in flight. |
+| Slow or failing status endpoint | Open a request, simulate a transient failure, and retry the status check. | Loading and an actionable error appear. Retained status is identified as last known. A successful refresh restores current status. |
+| Owner, different Patient, and non-Patient accounts | Request the same link with each account. | Only the owner sees the request. Denied status responses hide cached details. |
+| Status request in flight during an account change | Sign out or switch accounts before completion. | The prior account's query is cancelled or discarded. Its data does not render in the new session. |
+| Mobile and desktop layouts with keyboard and assistive technology | Navigate status, emergency, and refresh controls. | Labels remain readable without color, changes are announced, and controls remain usable. |
+
 ## Testing and remaining work
 
-- **Coverage.** The solution contains an xUnit Domain test project with coverlet and one empty test. It has no Application, Infrastructure, or API test projects. The frontend provides `dev`, `build`, `lint`, and `preview` scripts, with no test script.
+- **Coverage.** The solution contains an xUnit Domain test project and a triage test project covering the score policy, Application workflow, HTTP adapter, and EF model metadata. The frontend provides `dev`, `build`, `lint`, and `preview` scripts, with no test script.
 - **Account management.** Administrative management of patient and workforce profiles, registration screens, and a first-administrator bootstrap path are pending. Administrator registration itself requires an existing administrator role.
 - **Core portal workflow.** The developer confirmed appointment intake through `AwaitingTriage`. Task 2.2 adds triage orchestration. Scheduling and resource proposals, appointment confirmation, rescheduling, and cancellation remain future work.
 - **Other portal workflows.** Clinical records and lab report access, insurance verification, billing and payments, documents, messaging, medication refills, reminders and notifications, and portal settings have modeled foundations where described above. Their user-facing workflows are pending, along with localization.

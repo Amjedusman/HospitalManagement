@@ -237,7 +237,7 @@ public sealed class AppointmentRequest
 
     public void CreateProposal(AppointmentProposal proposal)
     {
-        if (!AppointmentRequestTransitionRule.CanCreateProposal(Status))
+        if (!AppointmentRequestTransitionRule.CanCreateProposal(Status, LatestTriageDecision))
         {
             throw new AppointmentRequestDomainException("A proposal cannot be created in the current state.");
         }
