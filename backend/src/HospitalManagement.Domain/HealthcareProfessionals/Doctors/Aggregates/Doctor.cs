@@ -5,10 +5,13 @@ namespace HospitalManagement.Domain.HealthcareProfessionals.Doctors.Aggregates;
 
 public sealed class Doctor
 {
+    public const int DepartmentMaxLength = 100;
+
     public Guid Id { get; private set; }
     public Guid UserAccountId { get; private set; }
     public string FirstName { get; private set; } = null!;
     public string LastName { get; private set; } = null!;
+    public string Department { get; private set; } = null!;
     public DateTimeOffset CreatedAt { get; private set; }
 
     private readonly List<Specialty> _specialties = new();
@@ -25,6 +28,7 @@ public sealed class Doctor
         Guid userAccountId,
         string firstName,
         string lastName,
+        string department,
         IEnumerable<Specialty>? specialties = null,
         IEnumerable<Qualification>? qualifications = null)
     {
@@ -35,6 +39,7 @@ public sealed class Doctor
 
         FirstName = ValidateName(firstName, nameof(firstName));
         LastName = ValidateName(lastName, nameof(lastName));
+        Department = ValidateDepartment(department);
         UserAccountId = userAccountId;
         Id = Guid.NewGuid();
         CreatedAt = DateTimeOffset.UtcNow;
@@ -126,6 +131,27 @@ public sealed class Doctor
         {
             throw new DoctorDomainException("This qualification is not recorded for this doctor.");
         }
+    }
+
+    private static string ValidateDepartment(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new DoctorDomainException("Department is required.");
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.Length > DepartmentMaxLength)
+        {
+            throw new DoctorDomainException($"Department cannot exceed {DepartmentMaxLength} characters.");
+        }
+
+        if (string.Equals(trimmed, "Unassigned", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DoctorDomainException("Provide a department other than the legacy Unassigned value.");
+        }
+
+        return trimmed;
     }
 
     private static string ValidateName(string value, string paramName)

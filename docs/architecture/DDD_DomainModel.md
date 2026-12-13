@@ -146,6 +146,7 @@ Doctor is an Aggregate Root.
 - Has its own Guid ID.
 - Has `UserAccountId`.
 - Keep relevant name, specialties, qualifications and other approved properties.
+- Has a required, trimmed `Department` of at most 100 characters. Existing registrations migrated with the legacy value `Unassigned` need an actual department assigned later. New registrations require an explicit department.
 - Behaviours should manage specialties/qualifications if they are part of the model.
 - Scheduling availability should not automatically be owned by Doctor if it belongs to Scheduling.
 - Doctor suitability/assignment rules must be domain rules/policies, not arbitrary setters.

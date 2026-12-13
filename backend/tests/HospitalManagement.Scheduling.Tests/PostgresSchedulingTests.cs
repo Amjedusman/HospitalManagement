@@ -340,7 +340,7 @@ public sealed partial class PostgresSchedulingTests
                     db.UserAccounts.AddRange(patient, doctor, nurse);
                     patients.Add(new(patient.Id, new("Test", "Patient", new(1990, 1, 1)),
                         new(patient.Email, new("5551234567"), null)));
-                    doctors.Add(new(doctor.Id, "Test", "Doctor"));
+                    doctors.Add(new(doctor.Id, "Test", "Doctor", "General Medicine"));
                     nurses.Add(new(nurse.Id, "Test", "Nurse"));
                     rooms.Add(new(facility.Id, $"Room {index}", RoomType.Consultation, 4));
                 }

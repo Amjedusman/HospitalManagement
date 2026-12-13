@@ -16,6 +16,7 @@ internal sealed class DoctorConfiguration : IEntityTypeConfiguration<Doctor>
         builder.Property(d => d.UserAccountId).IsRequired().HasColumnName("UserAccountId");
         builder.Property(d => d.FirstName).IsRequired().HasMaxLength(100);
         builder.Property(d => d.LastName).IsRequired().HasMaxLength(100);
+        builder.Property(d => d.Department).IsRequired().HasMaxLength(Doctor.DepartmentMaxLength);
         builder.Property(d => d.CreatedAt).IsRequired();
 
         // These value objects have no domain identity; EF uses a surrogate shadow key.

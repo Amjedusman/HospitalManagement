@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using HospitalManagement.Application.Abstractions.Persistence;
 using HospitalManagement.Application.Abstractions.Persistence.Repositories;
 using HospitalManagement.Application.Abstractions.Security;
@@ -11,6 +12,7 @@ using HospitalManagement.Domain.UserAccounts.Enums;
 using HospitalManagement.Domain.UserAccounts.ValueObjects;
 
 using HospitalManagement.Domain.HealthcareProfessionals.Doctors.Aggregates;
+using HospitalManagement.Domain.HealthcareProfessionals.Doctors.Exceptions;
 
 namespace HospitalManagement.Application.Features.Doctors.Services;
 
@@ -75,7 +77,8 @@ public sealed class CreateDoctorService : ICreateDoctorService
             var doctor = new Doctor(
                 userAccount.Id,
                 request.Doctor.FirstName,
-                request.Doctor.LastName);
+                request.Doctor.LastName,
+                request.Doctor.Department);
 
             // 6. Add Doctor
 
@@ -103,13 +106,19 @@ public sealed class CreateDoctorService : ICreateDoctorService
                 Role = userAccount.Role.ToString(),
                 FirstName = doctor.FirstName,
                 LastName = doctor.LastName,
+                Department = doctor.Department,
                 CreatedAt = doctor.CreatedAt
             };
         }
-        catch
+        catch (Exception exception)
         {
             await _unitOfWork.RollbackTransactionAsync(
                 CancellationToken.None);
+
+            if (exception is DoctorDomainException)
+            {
+                throw new ValidationException(exception.Message, exception);
+            }
 
             throw;
         }

@@ -13,6 +13,7 @@ public sealed record RegisterDoctorResponse
     public string FirstName { get; init; } = string.Empty;
 
     public string LastName { get; init; } = string.Empty;
+    public string Department { get; init; } = string.Empty;
 
     public DateTimeOffset CreatedAt { get; init; }
 }

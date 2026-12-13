@@ -70,7 +70,7 @@ The existing pattern for extending the backend is to add operations to the resou
 | `POST /api/patients` | `Administrator` or `StaffMember` | Registers a patient and returns `201`. |
 | `GET /api/patients/me` | `Patient` | Reads the profile linked to the authenticated account. |
 | `PUT /api/patients/me` | `Patient` | Replaces editable profile fields and returns the updated profile. |
-| `POST /api/doctors` | `Administrator` | Registers a doctor and returns `201`. |
+| `POST /api/doctors` | `Administrator` | Registers a doctor with required `doctor.department` and returns `201` with the trimmed `department`. |
 | `POST /api/nurses` | `Administrator` | Registers a nurse and returns `201`. |
 | `POST /api/staff-members` | `Administrator` | Registers a staff member and returns `201`. |
 | `POST /api/administrators` | `Administrator` | Registers an administrator and returns `201`. |
@@ -96,6 +96,17 @@ Centralized ProblemDetails maps validation errors to `400`, duplicate account em
 | `20261203165939_AddRefreshTokens` | Added persisted refresh-token sessions, a unique token-hash index, and indexes for account and family lookups. |
 | `20261208142000_WidenPatientContactAddress` | Changed the nullable `Patients.ContactAddress` column to PostgreSQL `text` so serialized addresses fit the existing domain limits. |
 | `20261209120000_AddAppointmentRequestVisitType` | Adds nullable `AppointmentRequests.VisitDetails_VisitType` with no default or backfill. Apply manually. |
+| `20261213122645_AddDoctorDepartment` | Adds required `Doctors.Department` as `varchar(100)`. Existing doctors receive `Unassigned` during migration. The column has no default. |
+
+### Doctor department registration
+
+New doctor registrations require an explicit department. The Doctor aggregate trims the value, rejects blank and overlength values, and reserves `Unassigned` for migrated records. The registration service returns the normalized value and retains account-first persistence with rollback in one transaction.
+
+Applied `20261213122645_AddDoctorDepartment` to local Development PostgreSQL at `127.0.0.1:5432/HospitalManagementDB`. Verification confirmed the migration history entry, a non-null `varchar(100)` column with no default, and exact preservation of the four existing rows and their prior values. All four received `Unassigned` and still need their actual departments assigned.
+
+From `backend`, the Release build and EF pending-model check passed. The non-PostgreSQL solution suite passed 124 tests. The three targeted PostgreSQL registration tests passed in an isolated database, covering the JSON response and database reload, invalid department rollback, and rollback after a doctor write fails.
+
+Manual API verification remains pending. Restart the API, authenticate as an Administrator, then send a new synthetic registration to `POST /api/doctors` with `doctor.department`. Expect `201` and the trimmed `department` in the response. Query `"Doctors"` by the returned `doctorId` to verify the stored value. The existing frontend has no doctor registration form.
 
 API startup expects `ConnectionStrings:HospitalManagementConnection`, `Jwt:Issuer`, `Jwt:Audience`, and `Jwt:SecretKey`. Configure `Frontend:AllowedOrigins` for deployment. In Development, the API defaults to `http://localhost:5173` when no origins are configured. The signing key must be at least 32 bytes. The configured token lifetimes are 15 minutes for access tokens and seven days for refresh tokens. The HTTPS launch profile uses `https://localhost:7021`, which matches [frontend/.env.example](../../frontend/.env.example). The allowed origins must include the frontend's actual scheme, host, and port for browser authentication to work.
 
