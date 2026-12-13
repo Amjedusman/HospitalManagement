@@ -58,15 +58,15 @@ internal sealed class ProcessTriageService(
         AppointmentRequest request, int age, TriageAttempt? latest, CancellationToken cancellationToken)
     {
         var symptoms = request.VisitDetails.Selections.Symptoms;
-        var review = symptoms.OtherText is not null;
+        var review = !options.SyntheticFixture && symptoms.OtherText is not null;
         var result = new TriageAttempt(TriageAttemptOutcome.Blocked, TriageInferenceStatus.NotAttempted,
             "clinical_configuration_unavailable", TriageDecisionPolicy.Id, TriageDecisionPolicy.Version,
-            options.MappingVersion, ContractVersion, null, null, null, null, null, null, null, [], null,
+            TriageInputMapper.InputVersion, ContractVersion, null, null, null, null, null, null, null, [], null,
             "Clinical configuration is unavailable.", review ? ["free_text_symptoms_require_review"] : [], null,
             review, false, options.EmergencyPolicyVersion, options.ModelCompatibilityEvidence);
 
         var mapper = new TriageInputMapper(options);
-        if (!mapper.HasReviewedConfiguration)
+        if (!mapper.HasRequiredConfiguration)
             return (SameBlock(latest, result) ? null : result, null);
 
         var emergencyPolicy = new EmergencySymptomPolicy(options.EmergencyRules.Select(rule => rule.RuleId),
@@ -90,10 +90,6 @@ internal sealed class ProcessTriageService(
             result = result with { Reason = blockReason!, Explanation = "Clinical input requires review before inference." };
             return (SameBlock(latest, result) ? null : result, null);
         }
-
-        if (latest?.Reason == "model_version_unreviewed" && latest.MappingVersion == options.MappingVersion &&
-            latest.ModelCompatibilityEvidence == options.ModelCompatibilityEvidence)
-            return (null, null);
 
         if (SamePolicyBlock(latest, input))
             return (null, null);
@@ -209,7 +205,7 @@ internal sealed class ProcessTriageService(
             ContractVersion: ContractVersion,
             Input: { } savedInput
         } &&
-        latest.MappingVersion == options.MappingVersion &&
+        latest.MappingVersion == TriageInputMapper.InputVersion &&
         latest.EmergencyPolicyVersion == options.EmergencyPolicyVersion &&
         latest.ModelId == options.ModelId &&
         latest.ModelVersion == options.ModelVersion &&

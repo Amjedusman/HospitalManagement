@@ -17,6 +17,7 @@ public sealed class AppointmentRequest
     public AppointmentPreferences AppointmentPreferences { get; private set; } = null!;
     public TriageConsent TriageConsent { get; private set; } = null!;
     public AppointmentProposal? Proposal { get; private set; }
+    public DateTimeOffset? AnotherSlotRequestedAt { get; private set; }
     public TriageDecision? LatestTriageDecision { get; private set; }
     public string? TriageModelVersion { get; private set; }
     public string? ValidationFailureReason { get; private set; }
@@ -262,25 +263,29 @@ public sealed class AppointmentRequest
         Touch();
     }
 
-    public void AcceptProposal()
+    public void AcceptProposal() => AcceptProposal(DateTimeOffset.UtcNow);
+
+    public void AcceptProposal(DateTimeOffset now)
     {
         EnsureProposalCanBeAnswered();
 
-        if (Proposal!.IsExpired(DateTimeOffset.UtcNow))
+        if (Proposal!.IsExpired(now))
         {
             throw new AppointmentRequestDomainException("The proposal has expired.");
         }
 
-        Proposal = Proposal.Accept();
+        Proposal = Proposal.Accept(now);
         Status = AppointmentRequestStatus.Accepted;
         Touch();
     }
 
-    public void RejectProposal(string reason)
+    public void RejectProposal(string reason) => RejectProposal(reason, DateTimeOffset.UtcNow);
+
+    public void RejectProposal(string reason, DateTimeOffset now)
     {
         EnsureProposalCanBeAnswered();
 
-        if (Proposal!.IsExpired(DateTimeOffset.UtcNow))
+        if (Proposal!.IsExpired(now))
         {
             throw new AppointmentRequestDomainException("The proposal has expired.");
         }
@@ -293,6 +298,24 @@ public sealed class AppointmentRequest
         Proposal = Proposal!.Reject(reason);
         Status = AppointmentRequestStatus.Rejected;
         Touch();
+    }
+
+    public bool CanRequestAnotherSlot() =>
+        (Status == AppointmentRequestStatus.ProposalSent && Proposal?.Status == ProposalStatus.Pending) ||
+        (Status == AppointmentRequestStatus.Expired && Proposal?.Status == ProposalStatus.Expired);
+
+    public void RequestAnotherSlot(DateTimeOffset now)
+    {
+        if (!CanRequestAnotherSlot())
+        {
+            throw new AppointmentRequestDomainException("There is no proposal for which another slot can be requested.");
+        }
+
+        if (AnotherSlotRequestedAt is null)
+        {
+            AnotherSlotRequestedAt = now;
+            Touch();
+        }
     }
 
     public void ExpireProposal()
@@ -334,7 +357,8 @@ public sealed class AppointmentRequest
 
     private void EnsureProposalCanBeAnswered()
     {
-        if (!AppointmentRequestTransitionRule.CanRespondToProposal(Status) || Proposal is null)
+        if (!AppointmentRequestTransitionRule.CanRespondToProposal(Status) ||
+            Proposal?.Status != ProposalStatus.Pending || AnotherSlotRequestedAt.HasValue)
         {
             throw new AppointmentRequestDomainException("There is no pending proposal to respond to.");
         }

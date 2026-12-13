@@ -34,6 +34,7 @@ public static class DependencyInjection
         services.AddScoped<IAppointmentRequestService, AppointmentRequestService>();
         services.TryAddSingleton<AppointmentProposalOptions>();
         services.AddScoped<IAppointmentProposalService, AppointmentProposalService>();
+        services.AddScoped<IAppointmentProposalResponseService, AppointmentProposalResponseService>();
         services.AddScoped<ProposalCandidateSearch>();
         services.AddScoped<IProcessTriageService, ProcessTriageService>();
         services.AddSchedulingProvisioning();

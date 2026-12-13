@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Data.Common;
 using HospitalManagement.Application.Abstractions.Persistence;
 using HospitalManagement.Application.Abstractions.Persistence.Repositories;
@@ -9,7 +8,6 @@ using HospitalManagement.Application.Features.Triage.Services;
 using HospitalManagement.Domain.AppointmentRequests.Enums;
 using HospitalManagement.Domain.AppointmentRequests.Rules;
 using HospitalManagement.Domain.AppointmentRequests.ValueObjects;
-using HospitalManagement.Domain.Scheduling.Rooms.Enums;
 using HospitalManagement.Domain.Triage.Enums;
 using HospitalManagement.Domain.Triage.Rules;
 using HospitalManagement.Domain.Triage.ValueObjects;
@@ -87,7 +85,8 @@ internal sealed class AppointmentProposalService(
                     return new(ProposalGenerationOutcome.ValidationFailed, "visit_type_missing");
                 }
 
-                if (!TryReadPolicy(visitType, out var requirements, out var duration, out var lifetime))
+                if (!AppointmentProposalPolicy.TryReadLifetime(options, out var lifetime) ||
+                    !AppointmentProposalPolicy.TryReadRequirements(options, visitType, out var requirements, out var duration))
                 {
                     return new(ProposalGenerationOutcome.ConfigurationInvalid, "proposal_policy_invalid");
                 }
@@ -159,42 +158,5 @@ internal sealed class AppointmentProposalService(
     {
         var deadline = now.Add(lifetime);
         return ProposalCandidateSearch.FloorToMicrosecond(deadline < start ? deadline : start);
-    }
-
-    private bool TryReadPolicy(VisitType visitType, out VisitSchedulingRequirements? requirements,
-        out TimeSpan duration, out TimeSpan lifetime)
-    {
-        requirements = null;
-        duration = default;
-        lifetime = default;
-        if (!Enum.IsDefined(visitType) ||
-            !int.TryParse(options.LifetimeMinutes, NumberStyles.None, CultureInfo.InvariantCulture, out var lifetimeMinutes) ||
-            lifetimeMinutes <= 0 ||
-            !options.VisitTypes.TryGetValue(visitType.ToString(), out var policy) || policy is null ||
-            !int.TryParse(policy.DurationMinutes, NumberStyles.None, CultureInfo.InvariantCulture, out var durationMinutes) ||
-            durationMinutes <= 0 || !bool.TryParse(policy.RequiresNurse, out var nurse) ||
-            !bool.TryParse(policy.RequiresRoom, out var room) ||
-            (policy.DoctorSpecialty is not null && string.IsNullOrWhiteSpace(policy.DoctorSpecialty)) ||
-            (policy.NurseSpecialty is not null && (!nurse || string.IsNullOrWhiteSpace(policy.NurseSpecialty))))
-        {
-            return false;
-        }
-
-        RoomType? roomType = null;
-        if (policy.RoomType is { } type)
-        {
-            if (!room || !Enum.GetNames<RoomType>().Contains(type, StringComparer.OrdinalIgnoreCase) ||
-                !Enum.TryParse<RoomType>(type, ignoreCase: true, out var parsed))
-            {
-                return false;
-            }
-
-            roomType = parsed;
-        }
-
-        duration = TimeSpan.FromMinutes(durationMinutes);
-        lifetime = TimeSpan.FromMinutes(lifetimeMinutes);
-        requirements = new(visitType, nurse, room, policy.DoctorSpecialty?.Trim(), policy.NurseSpecialty?.Trim(), roomType);
-        return true;
     }
 }

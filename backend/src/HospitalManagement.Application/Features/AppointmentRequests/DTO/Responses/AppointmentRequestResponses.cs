@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace HospitalManagement.Application.Features.AppointmentRequests.DTO.Responses;
 
 public sealed record AppointmentRequestSummary(
@@ -6,7 +8,10 @@ public sealed record AppointmentRequestSummary(
 public sealed record AppointmentRequestStatusResponse(
     Guid RequestId, string Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, DateTimeOffset? SubmittedAt,
     string? TriageMessage = null, string? TriageOutcome = null, string? EmergencyGuidance = null,
-    string? UrgencyBand = null, string? PatientStage = null);
+    string? UrgencyBand = null, string? PatientStage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? AnotherSlotRequestedAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PatientProposalSummary? Proposal = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ConfirmedAppointmentSummary? Appointment = null);
 
 public sealed record AppointmentRequestDetails(
     Guid RequestId, string Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, DateTimeOffset? SubmittedAt,

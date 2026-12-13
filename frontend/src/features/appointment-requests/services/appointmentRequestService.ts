@@ -117,6 +117,7 @@ export interface AppointmentRequestLifecycle {
 
 export type UrgencyBand = 'Routine' | 'Soon' | 'Urgent' | 'Emergency'
 export type PatientStage = 'Submitted' | 'UnderTriage' | 'Pending' | 'AppointmentProposalAvailable' | 'AppointmentConfirmed'
+  | 'AppointmentProposalExpired' | 'AnotherSlotRequested'
 export type TriageOutcome = 'Routine' | 'Soon' | 'ReferToClinicalStaff' | 'EmergencyReferral'
 
 export interface AppointmentRequestStatus extends AppointmentRequestLifecycle {
@@ -125,6 +126,46 @@ export interface AppointmentRequestStatus extends AppointmentRequestLifecycle {
   emergencyGuidance?: string | null
   urgencyBand?: UrgencyBand | null
   patientStage?: PatientStage | null
+  anotherSlotRequestedAt?: string
+  proposal?: PatientProposal
+  appointment?: ConfirmedAppointment
+}
+
+export interface ProposalSlot {
+  facility: string
+  doctor: string
+  nurse: string | null
+  room: string | null
+  facilityTimeZone: string | null
+  start: string
+  end: string
+}
+
+export interface PatientProposal {
+  slot: ProposalSlot
+  status: string
+  expiresAt: string
+  canAccept: boolean
+  canReject: boolean
+  canRequestAnotherSlot: boolean
+  rejectionReason: string | null
+}
+
+export interface ConfirmedAppointment {
+  appointmentId: string
+  confirmedAt: string
+  slot: ProposalSlot
+}
+
+export type ProposalAction = { type: 'accept' | 'request-another-slot' } | { type: 'reject'; reason: string }
+
+interface ProposalResponse {
+  requestId: string
+  status: string
+  anotherSlotRequestedAt: string | null
+  rejectionReason: string | null
+  appointmentId: string | null
+  confirmedAt: string | null
 }
 
 export interface AppointmentRequestDetails extends AppointmentRequestInput, AppointmentRequestLifecycle {}
@@ -168,6 +209,14 @@ export const appointmentRequestService = {
   },
   async status(accountId: string, requestId: string, signal: AbortSignal) {
     const response = await apiClient.get<AppointmentRequestStatus>(endpoints.status(requestId), config(accountId, signal))
+    return response.data
+  },
+  async respondToProposal(accountId: string, requestId: string, action: ProposalAction) {
+    const response = await apiClient.post<ProposalResponse>(
+      endpoints.proposalResponse(requestId, action.type),
+      action.type === 'reject' ? { reason: action.reason } : undefined,
+      { expectedAccountId: accountId } as AccountScopedRequestConfig,
+    )
     return response.data
   },
   async options(accountId: string, signal: AbortSignal) {

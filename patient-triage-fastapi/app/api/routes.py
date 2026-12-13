@@ -1,4 +1,5 @@
 import logging
+import math
 import time
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -79,9 +80,9 @@ def predict(request_body: TriagePredictRequest, request: Request):
 
     started = time.perf_counter()
     try:
-        score = model_service.predict(
-            request_body.features.model_dump()
-        )
+        score = model_service.predict(request_body.features.model_dump())
+        if not math.isfinite(score) or not 0 <= score <= 100:
+            raise ValueError("Model urgency score must be finite and within 0–100.")
     except Exception:
         logger.exception("Triage prediction failed.")
         raise HTTPException(
@@ -96,7 +97,7 @@ def predict(request_body: TriagePredictRequest, request: Request):
 
     return TriagePredictResponse(
         request_id=request_body.request_id,
-        urgency_score=round(score, 4),
+        urgency_score=score,
         model_id=MODEL_ID,
         model_version=MODEL_VERSION,
         inference_status="success",

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using HospitalManagement.Infrastructure.Repositories.AppointmentRequests;
 using HospitalManagement.Infrastructure.Repositories.Appointments;
+using HospitalManagement.Infrastructure.Repositories.Notifications;
 using HospitalManagement.Infrastructure.Repositories.PortalConfiguration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -56,6 +57,7 @@ public static class DependencyInjection
         services.AddScoped<ICreatePatientRepository, CreatePatientRepository>();
         services.AddScoped<IAppointmentRequestRepository, AppointmentRequestRepository>();
         services.AddScoped<IAppointmentConfirmationRepository, AppointmentConfirmationRepository>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<ISchedulingRepository, SchedulingRepository>();
         services.AddSingleton<IFacilityTimeZone, TzdbFacilityTimeZone>();
         services.AddScoped<ITriageAssessmentRepository, TriageAssessmentRepository>();

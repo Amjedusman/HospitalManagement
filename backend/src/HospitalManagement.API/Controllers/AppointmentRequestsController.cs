@@ -14,8 +14,48 @@ namespace HospitalManagement.API.Controllers;
 [Authorize(Roles = "Patient")]
 [Route("api/appointment-requests")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class AppointmentRequestsController(IAppointmentRequestService service, TriageDispatch triage) : ControllerBase
+public sealed class AppointmentRequestsController(
+    IAppointmentRequestService service, TriageDispatch triage, IAppointmentProposalResponseService proposals) : ControllerBase
 {
+    [HttpPost("{requestId:guid}/proposal/accept")]
+    public async Task<IActionResult> AcceptProposal(Guid requestId, CancellationToken cancellationToken) =>
+        TryGetAccountId(out var accountId)
+            ? ToProposalAction(await proposals.AcceptAsync(accountId, requestId, cancellationToken))
+            : Problem(statusCode: StatusCodes.Status401Unauthorized);
+
+    [HttpPost("{requestId:guid}/proposal/reject")]
+    public async Task<IActionResult> RejectProposal(Guid requestId, RejectAppointmentProposalRequest input,
+        CancellationToken cancellationToken) =>
+        TryGetAccountId(out var accountId)
+            ? ToProposalAction(await proposals.RejectAsync(accountId, requestId, input.Reason, cancellationToken))
+            : Problem(statusCode: StatusCodes.Status401Unauthorized);
+
+    [HttpPost("{requestId:guid}/proposal/request-another-slot")]
+    public async Task<IActionResult> RequestAnotherSlot(Guid requestId, CancellationToken cancellationToken) =>
+        TryGetAccountId(out var accountId)
+            ? ToProposalAction(await proposals.RequestAnotherSlotAsync(accountId, requestId, cancellationToken))
+            : Problem(statusCode: StatusCodes.Status401Unauthorized);
+
+    private IActionResult ToProposalAction(ProposalResponseResult result) => result.Outcome switch
+    {
+        ProposalResponseOutcome.Success => Ok(result.Value),
+        ProposalResponseOutcome.Forbidden => Problem(statusCode: StatusCodes.Status403Forbidden),
+        ProposalResponseOutcome.NotFound => Problem(statusCode: StatusCodes.Status404NotFound),
+        ProposalResponseOutcome.InvalidReason => ValidationProblem(new ValidationProblemDetails(
+            new Dictionary<string, string[]> { ["reason"] = ["Enter a rejection reason of 1 to 500 characters."] })
+            { Status = StatusCodes.Status400BadRequest }),
+        ProposalResponseOutcome.Expired => ProposalProblem(409, "proposal_expired", "This proposal has expired."),
+        ProposalResponseOutcome.NotActionable => ProposalProblem(409, "proposal_not_actionable", "This proposal can no longer be answered."),
+        ProposalResponseOutcome.InvalidState => ProposalProblem(409, "proposal_invalid_state", "This request cannot accept that response."),
+        ProposalResponseOutcome.RejectionMismatch => ProposalProblem(409, "proposal_rejection_mismatch", "This proposal was already rejected with a different reason."),
+        ProposalResponseOutcome.SlotUnavailable => ProposalProblem(409, "proposal_slot_unavailable", "The proposed slot is no longer available."),
+        ProposalResponseOutcome.OutcomeUnknown => ProposalProblem(503, "confirmation_outcome_unknown", "Confirmation could not be verified. Refresh the request status before trying again."),
+        _ => throw new InvalidOperationException("Unexpected proposal response.")
+    };
+
+    private ObjectResult ProposalProblem(int status, string code, string message) =>
+        Problem(statusCode: status, detail: message, extensions: new Dictionary<string, object?> { ["code"] = code });
+
     [HttpPost("drafts")]
     public async Task<IActionResult> CreateDraft(AppointmentRequestInput input, CancellationToken cancellationToken)
     {

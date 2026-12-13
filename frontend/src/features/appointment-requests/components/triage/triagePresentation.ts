@@ -32,6 +32,10 @@ export function triagePresentation(current: AppointmentRequestStatus) {
 
   switch (patientStage) {
     case 'AppointmentConfirmed': return { title: 'Appointment Confirmed' }
+    case 'AnotherSlotRequested': return {
+      title: 'Another slot requested', message: 'No replacement slot is available yet.',
+    }
+    case 'AppointmentProposalExpired': return { title: 'Appointment proposal expired' }
     case 'AppointmentProposalAvailable': return {
       title: 'Appointment Proposal Available', message: 'An appointment proposal is available for your request.',
     }

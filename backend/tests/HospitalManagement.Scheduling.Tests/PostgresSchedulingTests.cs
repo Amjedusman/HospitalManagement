@@ -300,7 +300,8 @@ public sealed partial class PostgresSchedulingTests
         Doctor[] Doctors, Nurse[] Nurses, Room[] Rooms, SchedulingProvisioningInput Batch) : IAsyncDisposable
     {
         public static async Task<Fixture> CreateAsync(
-            AppointmentProposalOptions? proposalOptions = null, bool laterPreferredDoctor = false)
+            AppointmentProposalOptions? proposalOptions = null, bool laterPreferredDoctor = false,
+            Action<IServiceCollection>? configure = null)
         {
             var settings = new PortalSettings(new("Scheduling tests", new("scheduling@example.test"), "5551234567"),
                 new(0, 60, 24), new(false, true, false, false, false));
@@ -318,6 +319,7 @@ public sealed partial class PostgresSchedulingTests
                 ["ConnectionStrings:HospitalManagementConnection"] = Environment.GetEnvironmentVariable(
                     PostgresFactAttribute.ConnectionVariable)
             }).Build());
+            configure?.Invoke(registration);
 
             var provider = registration.BuildServiceProvider();
             try

@@ -227,9 +227,12 @@ It owns the request lifecycle and orchestrates:
 - Referral
 - Proposal creation
 - Proposal acceptance/rejection
+- Recording the first request for another slot while preserving the original proposal
 - Request cancellation where applicable
 
 Value Objects such as VisitDetails, ClinicalContext, AppointmentPreferences, TriageConsent, and AppointmentProposal should validate their own values and be changed through AppointmentRequest behaviours.
+
+Another-slot intent is available on an unbooked request with a pending or expired proposal. The timestamp makes the offer non-actionable without changing its original resource details or proposal lifecycle. An accepted or rejected proposal cannot be reopened through this operation.
 
 Application Services coordinate use cases and external calls, but the aggregate protects its own lifecycle.
 
@@ -256,6 +259,8 @@ Its behaviours include approved operations such as:
 Schedule and related value objects own their own validation. Appointment aggregate controls replacing/updating them.
 
 Cross-aggregate scheduling/resource conflicts should be coordinated through an Application Service/domain service/policy, not by directly mutating unrelated aggregates.
+
+Confirmation links one appointment to the originating request. The Application service commits the request response, confirmed appointment, and sent in-app notification in the same Unit of Work. Appointment occupancy reserves the selected interval.
 
 ---
 

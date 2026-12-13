@@ -68,10 +68,36 @@ internal sealed class AppointmentRequestService(
             or AppointmentRequestStatus.ProposalSent
             ? await assessments.FindAsync(request.Id, forUpdate: false, cancellationToken)
             : null;
+        var now = DateTimeOffset.UtcNow;
+        var linked = request.Status == AppointmentRequestStatus.Accepted
+            ? await confirmations.FindLinkedAsync(request.Id, cancellationToken) : null;
         var hasConfirmedAppointment = request.Status == AppointmentRequestStatus.Accepted &&
-            await confirmations.HasConfirmedAppointmentAsync(request.PatientId, request.Id, cancellationToken);
-        return new(outcome, PatientTriageStatus.ToResponse(
-            request, assessment, triageOptions.Enabled, DateTimeOffset.UtcNow, hasConfirmedAppointment));
+            AppointmentProposalResponseService.IsConfirmedFor(linked, request.PatientId);
+        var response = PatientTriageStatus.ToResponse(request, assessment, triageOptions.Enabled, now, hasConfirmedAppointment);
+        if (hasConfirmedAppointment && linked is { ConfirmedAt: { } confirmedAt })
+        {
+            var slot = await confirmations.ReadSlotAsync(linked.FacilityId, linked.DoctorId, linked.NurseId, linked.RoomId,
+                linked.Schedule.Start, linked.Schedule.End, cancellationToken);
+            return new(outcome, response with { Appointment = new(linked.Id, confirmedAt, slot) });
+        }
+
+        if (request.Proposal is not { } proposal) return new(outcome, response);
+
+        var requested = request.AnotherSlotRequestedAt.HasValue;
+        var elapsed = proposal.IsExpired(now);
+        var canRespond = !requested && linked is null && request.Status == AppointmentRequestStatus.ProposalSent &&
+            proposal.Status == ProposalStatus.Pending && !elapsed;
+        var stage = requested ? "AnotherSlotRequested"
+            : elapsed || proposal.Status == ProposalStatus.Expired ? "AppointmentProposalExpired" : response.PatientStage;
+        var offer = await confirmations.ReadSlotAsync(proposal.FacilityId, proposal.DoctorId, proposal.NurseId, proposal.RoomId,
+            proposal.Start, proposal.End, cancellationToken);
+        return new(outcome, response with
+        {
+            PatientStage = stage,
+            AnotherSlotRequestedAt = request.AnotherSlotRequestedAt,
+            Proposal = new(offer, elapsed ? nameof(ProposalStatus.Expired) : proposal.Status.ToString(), proposal.ExpiresAt,
+                canRespond, canRespond, !requested && linked is null && request.CanRequestAnotherSlot(), proposal.RejectionReason)
+        });
     }
 
     public async Task<AppointmentRequestResult<AppointmentRequestPreferenceOptions>> GetOptionsAsync(

@@ -211,7 +211,7 @@ The developer confirmed that autocomplete works. Build, lint, and broader browse
 
 ## Day 2 Task 2.1 — Standalone Python ML Inference API
 
-**Status:** Implemented in the standalone [FastAPI project](../../patient-triage-fastapi/README.md). The developer reported successful manual API interactions, including a prediction. This review inspected the source and local metadata. The included `tests/test_api.py` suite was not run.
+**Status:** Implemented in the standalone [FastAPI project](../../patient-triage-fastapi/README.md). All 23 Python tests passed, including exact score transport and synthetic Other input. A fresh loopback FastAPI process loaded the local artifact and served synthetic predictions.
 
 FastAPI loads the fitted `RandomForestRegressor` pipeline at startup, checks the artifact metadata and scikit-learn version, validates inference requests, and converts input lists to the training representation before prediction. The local `artifacts/` directory contains `model_metadata.json`, `triage_random_forest.joblib`, and `triage_preprocessing.py`. The repository ignores the directory, so a fresh checkout needs the artifacts supplied separately.
 
@@ -231,25 +231,66 @@ The prediction request requires a UUID `request_id`, the literal `contract_versi
 | `symptom_codes`, `chronic_conditions`, `current_medications`, `allergies` | Arrays with limits of 50, 50, 100, and 50 codes, respectively. Omitted or null values become empty arrays. |
 | `visit_type` | Required scalar code. |
 
-Codes are 1–100 characters using ASCII letters, digits, underscores, or hyphens. These schema checks validate code format. Future .NET integration owns mapping persisted selections to the exact model vocabulary.
+Visit type and allergy status use bounded identifier strings. Selection fields accept nonblank canonical values or fixture Other text within the corresponding portal field limits. The schema accepts unseen strings. The fitted model only encodes exact known tokens and cannot interpret arbitrary text. A genuinely empty list retains its fitted missing-value feature. Semicolons inside a selection cannot create additional fitted tokens.
 
-The success response echoes `request_id` and returns `urgency_score`, `model_id`, `model_version`, `inference_status`, and `latency_ms`. The current model is `patient-triage-rf` version `1.0.0`, and the success status is `success`. The approved score range is 0–100. The current response schema enforces the lower bound and has no upper-bound constraint.
+The success response echoes `request_id` and returns `urgency_score`, `model_id`, `model_version`, `inference_status`, and `latency_ms`. The current model is `patient-triage-rf` version `1.0.0`, and the success status is `success`. FastAPI returns the original finite score in the inclusive range 0–100. An invalid model score returns `500 INFERENCE_FAILED`.
 
 The model was trained on synthetic educational data. Local metadata names `patient_triage_synthetic_dataset.csv` and records 9,600 training and 2,400 test records. The reported prediction demonstrates that the API and model executed in the developer's environment. Clinical validity, safety, and generalization to real patients remain unestablished.
 
 ## Day 2 Task 2.2 — .NET and FastAPI Integration
 
-**Status:** Implemented with live triage disabled by default. PostgreSQL migration application, real FastAPI interoperability, and end-to-end behavior remain pending developer verification.
+**Status:** Implemented with live triage disabled by default. The direct-input integration was verified against the real FastAPI artifact and a disposable PostgreSQL portal database through a persisted proposal and the owner-only status API. Controlled outputs were verified separately in the existing test projects.
 
 **Historical automated verification.** Before Task 2.2A, the .NET Release build succeeded and all 26 tests passed, including 25 triage tests. Those results apply to the Task 2.2 implementation. The build emitted NuGet warnings `NU1903` and `NU1510` and VS Code project-data cache warnings from the sandbox.
 
 - Both submission routes commit at `AwaitingTriage` before the API starts one inline attempt in a fresh DI scope. Patients can use `POST /api/appointment-requests/{requestId}/triage` for an eligible request they own. Client cancellation or shutdown can leave a committed request eligible for retry. Inline dispatch provides no delivery guarantee across a process stop. The public status provides a processing message while pending and approved guidance for deterministic emergency referrals.
-- The Application service builds the Task 2.1 contract from stored catalogue IDs and approved category mappings. Infrastructure checks `GET /v1/models` for the reviewed model, then posts the typed payload to `/v1/triage/predict`. An opaque UUID identifies each prediction. The configured timeout covers model discovery, prediction, and response reading. The client validates the correlation, score, latency, success status, and model metadata. Technical diagnostics omit request and response bodies.
+- The Application service builds the nine features from persisted values, including canonical catalogue names and Other text in Development synthetic fixtures. It derives age from the patient's birthday and renders the defined enums as snake-case codes. Infrastructure checks `GET /v1/models` before posting to `/v1/triage/predict`. A fresh UUID identifies each inference. The client validates the correlation, score, latency, success status, and model metadata. The audit records `direct-selection-v1` for current attempts and retains historical evidence.
 - Deterministic emergency rules match exact persisted symptom catalogue IDs and skip Python. Symptom Other text requires clinical review even when catalogue selections are present. Catalogue matching cannot evaluate free-text-only emergency symptoms. Any unsupported Other text, unmapped value, missing required input, or invalid clinical configuration blocks automatic inference and leaves the request pending. Transient failures can be explicitly retried. Unchanged clinical blockers avoid repeat prediction calls.
 - The [approved integration decisions](../architecture/Architecture_Decisions.md) record the current four-band policy from Task 2.2B.
 - `20261211120000_PersistTriageAttempts` extends the existing assessment and owned history. Attempts retain sequence, outcome, evaluation time, policy and mapping versions, reviewed model evidence, inference contract and correlation, eligible de-identified inputs, and applicable inference or emergency data. PostgreSQL `xmin`, the existing advisory lock, and the latest history sequence guard both emergency and model-based commits. The migration requires resolution of any legacy duplicate assessments, and a downgrade stops if recorded attempts would be lost.
 
-**Configuration.** Set `PythonService:BaseUrl` and `PythonService:TimeoutSeconds` externally. Enable live triage only after supplying reviewed catalogue and enum mappings, emergency rules and patient guidance, and compatible model ID, version, and review evidence under `Triage`. Clinical settings load at startup. Update the mapping or evidence version and restart after resolving a model compatibility block. The checked-in setting is disabled. The [synthetic mapping fixture](../../backend/tests/HospitalManagement.Triage.Tests/Fixtures/triage.synthetic.json) is suitable only for Development with the synthetic test transport. Python connectivity alone is insufficient.
+**Configuration.** Set `PythonService:BaseUrl` and `PythonService:TimeoutSeconds` externally. The checked-in default is disabled. Development synthetic testing uses configured model identity and a synthetic emergency rule. The operator mapping tables and mapping revision are no longer runtime requirements. Live activation still requires appropriate clinical and deployment approval.
+
+### Local synthetic integration
+
+Set these values as process-scoped environment variables in the API's PowerShell terminal. Replace colons with double underscores. For example, `Triage:EmergencyRules:0:CatalogueId` becomes `Triage__EmergencyRules__0__CatalogueId`. Array entries use zero-based indexes. Keep the configuration out of tracked defaults. Run FastAPI from `patient-triage-fastapi` with `./.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 18032` and check `/health`, `/ready`, and `/v1/models` on that same port.
+
+| Configuration keys | Local requirement |
+| --- | --- |
+| `ASPNETCORE_ENVIRONMENT`, `Triage:Enabled`, `Triage:SyntheticFixture` | Use `Development`, `true`, and `true` for the synthetic run. |
+| `PythonService:BaseUrl`, `PythonService:TimeoutSeconds` | The isolated run used `http://127.0.0.1:18032` and inherited the five-second timeout. Use the actual reachable URL for the standalone service. |
+| `Triage:ModelId`, `Triage:ModelVersion`, `Triage:ModelCompatibilityEvidence` | Expected identity is required. Verify `patient-triage-rf`, `1.0.0`, contract `1.0`, and target `urgency_score` against running metadata. Compatibility evidence can be recorded when supplied. |
+| `Triage:EmergencyPolicyVersion`, `Triage:EmergencyGuidance`, `Triage:EmergencyRules:<index>:CatalogueId`, `Triage:EmergencyRules:<index>:RuleId` | Required, including at least one synthetic rule. Use a symptom UUID from the disposable catalogue, a reviewed synthetic rule ID, and reviewed fixture wording. The synthetic guidance is withheld from patients. |
+| `AppointmentProposals:LifetimeMinutes`, `AppointmentProposals:VisitTypes:<VisitType>:DurationMinutes`, `RequiresNurse`, `RequiresRoom` | Required to test proposal generation. Provide positive whole minutes and explicit booleans. Optional visit filters are `DoctorSpecialty`, `NurseSpecialty`, and `RoomType`. Nurse and room filters require the corresponding resource flag. Provision matching resources and a suitable slot. |
+| `ConnectionStrings:HospitalManagementConnection` | Supply securely. Confirm the actual host, database name, and migration history for an explicitly disposable database before any writes or migrations. |
+
+**Real-model verification.** Both disposable PostgreSQL 18 databases on loopback port 55432 were migrated through `20261213044705_ConfirmAppointmentProposal`. The portal run used `cap_triage_a9bd`. A disabled submission returned `AwaitingTriage` and the Submitted patient stage. A second synthetic patient received 404 when trying to retry it. The owner retry called real FastAPI and persisted one Soon attempt with score `39.24794862914865` and a fresh opaque correlation. The status API returned `ProposalSent` and the persisted actionable proposal. A second enabled submission carried unseen Other text as one selection, also returned Soon, and exposed a persisted proposal. Both requests had zero linked appointments.
+
+**Automated verification.** `python.exe -m pytest -q` passed 23 tests. `dotnet build HospitalManagement.sln -c Release --no-restore` passed. The non-PostgreSQL solution run passed 114 tests, and the PostgreSQL filter passed 27 tests in `cap_triage_tests_a9bd`. The focused Release triage rerun passed 101 tests after adding a mismatched-correlation regression test. The frontend production build passed with `npm.cmd run build`. Existing package and analyzer warnings were reported.
+
+**Failure and browser verification.** A synthetic request to an unreachable inference port persisted `PendingManualTriage` with `inference_network_error`. A deterministic synthetic emergency on the same setup persisted `Referred` with `emergency_catalogue_match` and withheld fixture guidance. Neither returned a proposal or created an appointment. Headless Edge signed in as the fixture owner, received HTTP 200 from the status API, and rendered the actionable proposal. Full frontend lint reported two existing errors in `AuthContext.tsx`. Scoped appointment-request lint passed.
+
+**Unanswered allergy status.** The `direct-selection-v2` mapper sends the fitted `not_provided` category and an empty allergy list when the persisted status is null. Explicit statuses keep their existing values. The appointment API still requires the allergy report section, even when its status is unanswered. The Focused Release triage suite passed 103 tests, including JSON contract checks for null, Unknown and NoKnownAllergies.
+
+The real-model rerun used a ready FastAPI instance at `http://127.0.0.1:8000` and the complete process-scoped synthetic configuration against `cap_triage_a9bd` on loopback port 55432. An unanswered synthetic submission was initially saved while disabled. After activation, owner retry persisted a Soon decision with score `39.07104307359309` and published a proposal. The audit recorded `not_provided` while the stored appointment allergy status stayed null. A separate Reported request also produced a Soon decision and proposal. Neither created an appointment. A separate unanswered request with FastAPI unreachable stayed in PendingManualTriage with `inference_network_error` and produced no proposal or appointment.
+
+**Manual verification pending.** Time the active and terminal polling behavior and inspect the referral and pending browser states. Acceptance, rejection, and request-another-slot remain separate Task 3.3 checks.
+
+### Normal Development browser run
+
+The normal portal at `http://localhost:5173` and its Development API at `https://localhost:7021` were verified with synthetic records in the existing local `HospitalManagementDB` on port 5432. The database already had all 12 migrations through `20261213044705_ConfirmAppointmentProposal`. The API uses the ignored local `backend/src/HospitalManagement.API/appsettings.Development.json`, with `Triage:Enabled=true`, `Triage:SyntheticFixture=true`, model `patient-triage-rf` version `1.0.0`, and the existing synthetic emergency policy and wording tied to a dedicated synthetic symptom. `PythonService:BaseUrl` is `http://127.0.0.1:8000` and `PythonService:TimeoutSeconds` is 5. `AppointmentProposals` uses a 60-minute lifetime and a 45-minute Consultation requiring a nurse and Consultation room. The existing portal settings supply a 24-hour minimum lead time and 90-day booking window. A synthetic facility and its availability were provisioned through the existing scheduling service.
+
+In a hidden Edge session, the seeded patient submitted a new request through the normal form. Submission returned HTTP 201, and the page rendered its persisted proposal. No triage retry occurred. The audit recorded real model score `39.13578196248199` from `patient-triage-rf` version `1.0.0`, a separate inference correlation UUID, and a Soon decision. The patient clicked Accept proposal and the UI rendered Confirmed appointment after HTTP 200. PostgreSQL recorded one assessment history entry, one confirmed appointment, and one in-app acknowledgement referencing it. Synthetic fixture mode was enabled throughout the run, and the ordinary submission used real inference.
+
+Verification commands and results:
+
+- `./.venv/Scripts/python.exe -m pytest -q` from the FastAPI project passed 23 tests.
+- `dotnet build HospitalManagement.sln -c Release --no-restore` from `backend` passed with package and analyzer warnings.
+- `dotnet test HospitalManagement.sln -c Release --no-build --filter "Category!=PostgreSQL"` passed 117 tests.
+- `dotnet test tests/HospitalManagement.Scheduling.Tests/HospitalManagement.Scheduling.Tests.csproj -c Release --no-build --filter "Category=PostgreSQL"` passed 27 tests in a separate loopback test database. These tests covered preference ranking, non-reserving proposals, competing acceptances, and atomic confirmation and acknowledgement.
+- `npm.cmd run build` from `frontend` passed.
+
+Local synthetic account details and the seeded availability date are available in `%TEMP%/cap-normal-portal-demo.json`. The browser verification covered submission, proposal display, and acceptance. Timed polling and the separate rejection and another-slot browser actions remain manual checks.
 
 **Developer verification checklist**
 
@@ -283,7 +324,7 @@ The synthetic model and fixture establish no clinical validity. Exact real emerg
 - Policy `appointment-triage` version `2.0` records Routine for `[0,30)`, Soon for `[30,61)`, Urgent for `[61,80)`, and Emergency for `[80,100]`. Routine and Soon become `Triaged`. Urgent and Emergency become `Referred`. The existing request version, advisory lock, and audit sequence still protect writes. A request blocked under version `1.1` can be explicitly retried. History remains append-only and reads never recalculate earlier bands.
 - The owner-only status endpoint adds nullable `urgencyBand` and `patientStage`. It presents `AwaitingTriage` as `UnderTriage` when enabled and as `Submitted` otherwise. `UnderTriage` describes the queue stage. Only a pending, unexpired proposal is shown as available. Appointment confirmation requires a future read of a confirmed appointment.
 - Deterministic emergency matches still bypass inference and return their approved persisted guidance. Score-based Emergency exposes its band with ordinary referral copy and null emergency guidance. Task 2.3 must cover both sources and display approved instructions to contact emergency services immediately. Add only the backend API or configuration support needed to supply approved score-based guidance in that task.
-- Ordinary proposals require `Triaged` and an eligible Routine or Soon decision. Scheduling, proposal generation, booking, and clinical escalation remain deferred. Live triage defaults to disabled and still requires approved emergency configuration and reviewed model compatibility and mappings.
+- Ordinary proposals require `Triaged` and an eligible Routine or Soon decision. The appointment lifecycle work is tracked under Day 3. Live triage defaults to disabled and still requires approved emergency policy and model compatibility.
 - No new EF migration is required. The existing migration and snapshot map the band and provenance through the JSONB attempt and already support the decision values.
 
 **Developer verification checklist**
@@ -440,11 +481,58 @@ dotnet test tests/HospitalManagement.Scheduling.Tests/HospitalManagement.Schedul
 
 Task 3.3 owns proposal acceptance, rejection, alternative slots, and actual reservation. Task 3.1's ambiguous commit fault-injection check remains pending.
 
+## Day 3 Task 3.3 — Patient Proposal Response and Appointment Confirmation
+
+**Backend verification.** Restore and Release build passed. EF reported no pending model changes. All 102 non-PostgreSQL tests and all 27 PostgreSQL tests passed with zero failures and skips in the final runs. The final integration run used the fresh, disposable PostgreSQL 18 database `cap_task33_83971b18` on a loopback-only instance. The Task 3.1 baseline was verified and the duplicate-link preflight found zero groups. EF applied `20261213044705_ConfirmAppointmentProposal` there, adding `AnotherSlotRequestedAt` and a unique index on non-null appointment-request links. The migration checks for duplicate links under a table lock and aborts if they are present. The normal development database was untouched.
+
+**Development deployment.** After the disposable verification run, the developer authorized applying Task 3.3 to the configured local Development database `HospitalManagementDB`. Its Task 3.1 baseline was confirmed and the duplicate-link check found zero groups. EF applied `20261213044705_ConfirmAppointmentProposal`. The migration history, `AnotherSlotRequestedAt` column, and filtered unique appointment-request index were verified. No integration tests were run against this database.
+
+**Workflow.** The existing Patient-only appointment request controller exposes `POST /api/appointment-requests/{requestId}/proposal/accept`, `/proposal/reject`, and `/proposal/request-another-slot`. Only rejection takes a JSON body, `{ "reason": "..." }`. Responses contain the request lifecycle and applicable confirmation or recorded response fields. A matching trimmed rejection replays the original result. A different reason returns a conflict without changing the stored reason. Another-slot intent records the first timestamp and preserves the proposal. It makes the original offer non-actionable and starts no replacement, workforce process, or inference call.
+
+All responses take the existing request lock. Acceptance also uses Task 3.1 resource locks and complete interval revalidation of the trusted persisted proposal. It commits the accepted request, one confirmed appointment, and one `Sent` in-app acknowledgement together. Appointment occupancy represents the reservation. Replayed acceptance returns the same appointment. An ambiguous commit is checked in a fresh scope under the same request lock, without automatically repeating the write. No email or SMS is delivered.
+
+The existing owner-only status response provides the proposed resource labels, facility-local time zone, expiry, and allowed actions. It returns confirmed appointment details only for a matching persisted confirmation. The request details page uses those values, disables concurrent actions, and refreshes account-scoped status, details, and list queries. In-app acknowledgement is shown on that page. The task adds no notification inbox.
+
+**Frontend verification.** The production build and targeted lint of all six changed frontend files passed. Repository-wide lint reported two errors in the unchanged `AuthContext.tsx`, at the context export and at the synchronous state update in an effect. Backend build emitted existing package warnings and two assertion-style warnings in the Task 3.2 tests. Browser and developer manual verification remain pending.
+
+### Verification commands and manual checks
+
+Run the backend commands from `backend`. For migrations and PostgreSQL tests, use a fresh disposable database, confirm the Task 3.1 baseline, and check for duplicate linked appointment groups before applying Task 3.3. Set `CAP_SCHEDULING_TEST_CONNECTION` to that database. Retained fixtures can change the earliest slot seen by global proposal searches.
+
+```powershell
+dotnet restore HospitalManagement.sln
+dotnet build HospitalManagement.sln -c Release --no-restore
+dotnet ef migrations has-pending-model-changes --project src/HospitalManagement.Infrastructure --startup-project src/HospitalManagement.API --configuration Release --no-build
+dotnet ef database update 20261212120000_AddSchedulingFoundation --project src/HospitalManagement.Infrastructure --startup-project src/HospitalManagement.API --configuration Release --no-build
+dotnet ef database update 20261213044705_ConfirmAppointmentProposal --project src/HospitalManagement.Infrastructure --startup-project src/HospitalManagement.API --configuration Release --no-build
+dotnet test HospitalManagement.sln -c Release --no-build --filter "Category!=PostgreSQL"
+dotnet test tests/HospitalManagement.Scheduling.Tests/HospitalManagement.Scheduling.Tests.csproj -c Release --no-build --filter "Category=PostgreSQL"
+```
+
+From `frontend`, run the production build and lint.
+
+```powershell
+npm.cmd run build
+npm.cmd run lint
+.\node_modules\.bin\eslint.cmd src/features/appointment-requests/components/AppointmentProposalResponse.tsx src/features/appointment-requests/components/triage/triagePresentation.ts src/features/appointment-requests/pages/AppointmentRequestDetailPage.tsx src/features/appointment-requests/services/appointmentRequestService.ts src/services/api/apiClient.ts src/services/api/apiEndpoints.ts
+```
+
+The following developer manual checks remain pending. Use a disposable environment with two Patient accounts, a workforce account, and test proposals.
+
+| Action | Expected result |
+| --- | --- |
+| Open a pending proposal, review names, local times, and expiry, accept, then reload. | Only the persisted confirmation displays its reference. One linked Confirmed appointment and one Sent InApp acknowledgement exist. The offer's resource allocation matches the appointment. |
+| Repeat acceptance and race it against rejection and requesting another slot. Also occupy a required resource after proposal generation. | Matching acceptance retries return the same confirmation. Competing responses serialize. Stale availability returns a slot conflict and commits no partial records. |
+| Reject with surrounding whitespace, then replay with the trimmed reason and with a different reason. | Matching replay returns the original rejection. A different reason returns `proposal_rejection_mismatch` and does not modify the stored reason. |
+| Ask for another slot on an actionable and an expired offer. Repeat after refreshing. | The original proposal and first timestamp persist. It cannot be accepted or rejected afterward. The page reports that another slot was requested. No replacement, history append, or inference runs. |
+| Call the response routes anonymously, as workforce, and as a second Patient. | Unauthorized callers receive the appropriate denial. Other-owned requests return `404`. No clinical, lock, or storage details are disclosed. |
+| Double-click a response, let the offer expire on screen, and interrupt a confirmation around commit. | The UI prevents duplicate submissions, disables elapsed accept and reject actions, and refreshes status before offering a retry. Durable confirmation remains singular. |
+
 ## Testing and remaining work
 
 - **Coverage.** The solution contains xUnit Domain, triage, and scheduling test projects. The scheduling project has TZDB tests and opt-in PostgreSQL coverage. The frontend provides `dev`, `build`, `lint`, and `preview` scripts, with no test script.
 - **Account management.** Administrative management of patient and workforce profiles, registration screens, and a first-administrator bootstrap path are pending. Administrator registration itself requires an existing administrator role.
-- **Core portal workflow.** The developer confirmed appointment intake through `AwaitingTriage`. Task 2.2 adds triage orchestration, Task 3.1 adds the internal scheduling foundation, and Task 3.2 adds automatic resource proposals for eligible requests. Appointment confirmation, rescheduling, and cancellation remain future work.
+- **Core portal workflow.** The developer confirmed appointment intake through `AwaitingTriage`. Task 2.2 adds triage orchestration, Task 3.1 adds the scheduling foundation, Task 3.2 adds automatic proposals, and Task 3.3 adds patient responses and appointment confirmation. Appointment management, rescheduling, and cancellation remain future work.
 - **Other portal workflows.** Clinical records and lab report access, insurance verification, billing and payments, documents, messaging, medication refills, reminders and notifications, and portal settings have modeled foundations where described above. Their user-facing workflows are pending, along with localization.
 - **Operational readiness.** Persistent automated role and session tests, browser-level cookie and logout verification in the deployment environment, and applying migrations as part of deployment remain open. The API startup does not apply migrations automatically.
 

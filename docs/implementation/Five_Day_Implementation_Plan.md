@@ -16,6 +16,7 @@ This document records the approved task sequence available at reconciliation. Th
 | Day 2 | Task 2.3 — Patient Triage Experience | Patient status, history labels, and the read-only confirmation check implemented. Score-based emergency guidance awaits clinical approval. See [Task 2.3](Project_So_Far.md#day-2-task-23--patient-triage-experience). |
 | Day 3 | Task 3.1 — Scheduling and Resource Availability Foundation | Build and migration verified. All 96 automated tests passed. Operator import and replay verified on disposable PostgreSQL. The full developer manual checklist remains pending. See [Task 3.1](Project_So_Far.md#day-3-task-31--scheduling-and-resource-availability-foundation). |
 | Day 3 | Task 3.2 — Appointment Resource Proposal Generation | Release build and EF model check passed. All 109 automated tests passed, including 16 on disposable PostgreSQL. The developer manual checklist remains pending. See [Task 3.2](Project_So_Far.md#day-3-task-32--appointment-resource-proposal-generation). |
+| Day 3 | Task 3.3 — Patient Proposal Response and Appointment Confirmation | Implemented and source-reviewed. Release build, EF model check, 129 backend tests, frontend build, and changed-file lint passed. Full frontend lint is blocked by two existing authentication-context errors. Developer manual verification remains pending. See [Task 3.3](Project_So_Far.md#day-3-task-33--patient-proposal-response-and-appointment-confirmation). |
 | Day 4 | Scope awaiting approval | Unscheduled |
 | Day 5 | Scope awaiting approval | Unscheduled |
 

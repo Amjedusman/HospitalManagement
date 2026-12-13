@@ -23,6 +23,8 @@ export const API_ENDPOINTS = {
     catalogues: `${APPOINTMENT_REQUESTS}/catalogues`,
     detail: (id: string) => `${APPOINTMENT_REQUESTS}/${encodeURIComponent(id)}`,
     status: (id: string) => `${APPOINTMENT_REQUESTS}/${encodeURIComponent(id)}/status`,
+    proposalResponse: (id: string, action: 'accept' | 'reject' | 'request-another-slot') =>
+      `${APPOINTMENT_REQUESTS}/${encodeURIComponent(id)}/proposal/${action}`,
     draft: (id: string) => `${APPOINTMENT_REQUESTS}/${encodeURIComponent(id)}/draft`,
     submitDraft: (id: string) => `${APPOINTMENT_REQUESTS}/${encodeURIComponent(id)}/submit`,
   },

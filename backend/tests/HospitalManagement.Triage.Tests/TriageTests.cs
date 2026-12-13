@@ -73,7 +73,7 @@ public sealed class TriageTests
     [Fact]
     public async Task EmergencyMatchWithFreeTextRecordsReviewAndSkipsInference()
     {
-        var store = new SyntheticStore(emergency: true, otherText: "synthetic text");
+        var store = new SyntheticStore(emergency: true, otherText: "synthetic text", synthetic: false);
         var result = await store.ProcessAsync();
 
         Assert.Equal("Referred", result.Status);
@@ -100,7 +100,7 @@ public sealed class TriageTests
     [Fact]
     public async Task UnchangedFreeTextDoesNotRetryPredictionOrAppendDuplicateAudit()
     {
-        var store = new SyntheticStore(otherText: "synthetic text");
+        var store = new SyntheticStore(otherText: "synthetic text", synthetic: false);
         Assert.Equal("PendingManualTriage", (await store.ProcessAsync()).Status);
         Assert.Equal("PendingManualTriage", (await store.ProcessAsync()).Status);
         Assert.Equal(0, store.PredictionCalls);
@@ -132,10 +132,13 @@ public sealed class TriageTests
     [InlineData(0, UrgencyBand.Routine, TriageDecision.Routine)]
     [InlineData(29.999999999999996, UrgencyBand.Routine, TriageDecision.Routine)]
     [InlineData(30, UrgencyBand.Soon, TriageDecision.Soon)]
+    [InlineData(30.000000000000004, UrgencyBand.Soon, TriageDecision.Soon)]
     [InlineData(60.99999999999999, UrgencyBand.Soon, TriageDecision.Soon)]
     [InlineData(61, UrgencyBand.Urgent, TriageDecision.ReferToClinicalStaff)]
+    [InlineData(61.00000000000001, UrgencyBand.Urgent, TriageDecision.ReferToClinicalStaff)]
     [InlineData(79.99999999999999, UrgencyBand.Urgent, TriageDecision.ReferToClinicalStaff)]
     [InlineData(80, UrgencyBand.Emergency, TriageDecision.ReferToClinicalStaff)]
+    [InlineData(80.00000000000001, UrgencyBand.Emergency, TriageDecision.ReferToClinicalStaff)]
     [InlineData(100, UrgencyBand.Emergency, TriageDecision.ReferToClinicalStaff)]
     public void ScorePolicyReturnsApprovedBandAndDecision(double score, UrgencyBand expectedBand, TriageDecision expectedDecision)
     {
@@ -347,7 +350,11 @@ public sealed class TriageTests
         Assert.Null(attempt.EmergencyGuidance);
         Assert.Equal("A member of staff will contact you.", result.Message);
 
-        store.SeedAttempt(attempt with { EmergencyGuidance = FixtureOptions().EmergencyGuidance },
+        store.SeedAttempt(attempt with
+        {
+            MappingVersion = "fixture-1",
+            EmergencyGuidance = FixtureOptions().EmergencyGuidance
+        },
             TriageDecision.ReferToClinicalStaff);
         var status = store.PatientStatus();
         Assert.Equal("EmergencyReferral", status.GetProperty("triageOutcome").GetString());
@@ -498,10 +505,16 @@ public sealed class TriageTests
         Assert.Equal(failure, assessment.DecisionHistory.Single(entry => entry.Sequence == 1).Attempt);
     }
 
-    [Fact]
-    public async Task MapsPersistedIdsAndSendsOnlyThePythonContract()
+    [Theory]
+    [InlineData(null, "not_provided")]
+    [InlineData(AllergyReportStatus.Unknown, "unknown")]
+    [InlineData(AllergyReportStatus.NoKnownAllergies, "no_known_allergies")]
+    public async Task MapsPersistedNamesAndSendsOnlyThePythonContract(
+        AllergyReportStatus? allergyStatus, string expectedAllergyStatus)
     {
-        var input = FixtureInput();
+        var request = FixtureRequest(Guid.NewGuid(), allergyStatus: allergyStatus);
+        var input = Assert.IsType<TriageInputSnapshot>(new TriageInputMapper(FixtureOptions()).Map(request, 32).Input);
+        Assert.Equal(allergyStatus, request.ClinicalContext.Selections.Allergies.Status);
         using var stub = new SyntheticPython();
         using var transport = new HttpClient(stub);
         var id = Guid.NewGuid();
@@ -516,18 +529,46 @@ public sealed class TriageTests
         Assert.Equal("1.0", root.GetProperty("contract_version").GetString());
         var features = root.GetProperty("features");
         Assert.Equal(9, features.EnumerateObject().Count());
-        Assert.Equal("fixture_reason", features.GetProperty("reason_for_visit_code")[0].GetString());
-        Assert.Equal("fixture_no_known", features.GetProperty("allergy_status")[0].GetString());
-        Assert.Equal("fixture_symptom", features.GetProperty("symptom_codes")[0].GetString());
+        Assert.Equal("reason name", features.GetProperty("reason_for_visit_code")[0].GetString());
+        Assert.Equal(expectedAllergyStatus, features.GetProperty("allergy_status")[0].GetString());
+        Assert.Equal("symptom name", features.GetProperty("symptom_codes")[0].GetString());
+        Assert.Equal("consultation", features.GetProperty("visit_type").GetString());
+        Assert.Equal(0, features.GetProperty("allergies").GetArrayLength());
+        Assert.Equal(0, features.GetProperty("chronic_conditions").GetArrayLength());
+        Assert.Equal(0, features.GetProperty("current_medications").GetArrayLength());
     }
 
     [Fact]
     public void FreeTextSymptomsBlockInferenceAlongsideCatalogueSelections()
     {
-        var (mapper, request) = Fixture("Synthetic free text");
+        var options = FixtureOptions();
+        options.SyntheticFixture = false;
+        var mapper = new TriageInputMapper(options);
+        var request = FixtureRequest(Guid.NewGuid(), "Synthetic free text");
         var (input, reason) = mapper.Map(request, 32);
         Assert.Null(input);
         Assert.Equal("free_text_symptoms_require_review", reason);
+    }
+
+    [Fact]
+    public async Task SyntheticOtherAndCanonicalValuesAreRecordedWithFreshCorrelation()
+    {
+        var store = new SyntheticStore(otherText: "Synthetic free text", additionalSymptom: true);
+        Assert.Equal("Triaged", (await store.ProcessAsync()).Status);
+        var attempt = Assert.Single(store.Assessment!.DecisionHistory).Attempt!;
+        Assert.Equal(new[] { "symptom name", "second symptom", "Synthetic free text" }, attempt.Input!.SymptomCodes);
+        Assert.NotNull(attempt.CorrelationId);
+        Assert.NotEqual(store.Request.Id, attempt.CorrelationId.Value);
+        Assert.Equal(TriageInputMapper.InputVersion, attempt.MappingVersion);
+    }
+
+    [Fact]
+    public void AgeChangesOnTheBirthday()
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        Assert.Equal(34, new PatientDemographics("Synthetic", "Patient", today.AddYears(-35).AddDays(1)).Age);
+        Assert.Equal(35, new PatientDemographics("Synthetic", "Patient", today.AddYears(-35)).Age);
+        Assert.Equal(35, new PatientDemographics("Synthetic", "Patient", today.AddYears(-35).AddDays(-1)).Age);
     }
 
     [Fact]
@@ -549,6 +590,63 @@ public sealed class TriageTests
         var result = await Client(transport).PredictAsync(
             new(Guid.NewGuid(), "1.0", FixtureInput(), "synthetic-model", "fixture-1"), default);
         Assert.Equal("inference_invalid_response", result.FailureCode);
+    }
+
+    [Fact]
+    public async Task RejectsPredictionWithDifferentCorrelationId()
+    {
+        using var stub = new SyntheticPython { WrongCorrelation = true };
+        using var transport = new HttpClient(stub);
+        var result = await Client(transport).PredictAsync(
+            new(Guid.NewGuid(), "1.0", FixtureInput(), "synthetic-model", "fixture-1"), default);
+
+        Assert.True(result.RequestSent);
+        Assert.Null(result.Prediction);
+        Assert.Equal("inference_invalid_response", result.FailureCode);
+    }
+
+    [Theory]
+    [InlineData("", true, false, false, "inference_configuration_invalid")]
+    [InlineData("not-a-url", true, false, false, "inference_configuration_invalid")]
+    [InlineData("http://synthetic.test", false, false, false, "inference_model_not_ready")]
+    [InlineData("http://synthetic.test", true, true, false, "inference_network_error")]
+    [InlineData("http://synthetic.test", true, false, true, "inference_invalid_response")]
+    public async Task InferenceClientReportsExpectedFailure(string baseUrl, bool loaded, bool unreachable,
+        bool malformed, string expectedReason)
+    {
+        using var stub = new SyntheticPython { Loaded = loaded, Unreachable = unreachable, Malformed = malformed };
+        using var transport = new HttpClient(stub);
+        var result = await Client(transport, baseUrl: baseUrl).PredictAsync(
+            new(Guid.NewGuid(), "1.0", FixtureInput(), "synthetic-model", "fixture-1"), default);
+
+        Assert.Equal(expectedReason, result.FailureCode);
+        Assert.Equal(malformed, result.RequestSent);
+        Assert.Equal(malformed, stub.RequestBody is not null);
+    }
+
+    [Theory]
+    [InlineData(false, true, "AwaitingTriage", null)]
+    [InlineData(true, false, "PendingManualTriage", "clinical_configuration_unavailable")]
+    public async Task ProcessingGatePreventsInferenceAndProposal(bool enabled, bool reviewed,
+        string expectedStatus, string? expectedReason)
+    {
+        var store = new SyntheticStore(enabled: enabled, reviewed: reviewed);
+
+        var result = await store.ProcessAsync();
+
+        Assert.Equal(expectedStatus, result.Status);
+        Assert.Equal(0, store.PredictionCalls);
+        Assert.Null(store.Request.Proposal);
+        if (expectedReason is null)
+        {
+            Assert.Null(store.Assessment);
+        }
+        else
+        {
+            var entry = Assert.Single(store.Assessment!.DecisionHistory);
+            Assert.Null(entry.Decision);
+            Assert.Equal(expectedReason, entry.Attempt!.Reason);
+        }
     }
 
     [Fact]
@@ -574,8 +672,8 @@ public sealed class TriageTests
         Assert.True(result.Retryable);
     }
 
-    private static PythonInferenceClient Client(HttpClient client, int seconds = 5) =>
-        new(client, Options.Create(new PythonInferenceOptions { BaseUrl = "http://synthetic.test", TimeoutSeconds = seconds }),
+    private static PythonInferenceClient Client(HttpClient client, int seconds = 5, string baseUrl = "http://synthetic.test") =>
+        new(client, Options.Create(new PythonInferenceOptions { BaseUrl = baseUrl, TimeoutSeconds = seconds }),
             NullLogger<PythonInferenceClient>.Instance);
 
     private static InferenceResult Prediction(double score) =>
@@ -610,14 +708,15 @@ public sealed class TriageTests
     private static (TriageInputMapper Mapper, AppointmentRequest Request) Fixture(string? symptomsOther = null)
     {
         var mapper = new TriageInputMapper(FixtureOptions());
-        Assert.True(mapper.HasReviewedConfiguration);
+        Assert.True(mapper.HasRequiredConfiguration);
         return (mapper, FixtureRequest(Guid.NewGuid(), symptomsOther));
     }
 
     private static readonly Guid AdditionalSymptomId = Guid.Parse("c96bba34-2ae6-49d1-95d5-036c6cbf7114");
 
     private static AppointmentRequest FixtureRequest(Guid patientId, string? symptomsOther = null,
-        bool emergency = false, bool additionalSymptom = false)
+        bool emergency = false, bool additionalSymptom = false,
+        AllergyReportStatus? allergyStatus = AllergyReportStatus.NoKnownAllergies)
     {
         var reason = new ClinicalOptionSnapshot(Guid.Parse("c96bba34-2ae6-49d1-95d5-036c6cbf7111"), "reason name", "Reason");
         var symptomId = emergency ? "c96bba34-2ae6-49d1-95d5-036c6cbf7113" : "c96bba34-2ae6-49d1-95d5-036c6cbf7112";
@@ -628,7 +727,7 @@ public sealed class TriageTests
         var empty = new ClinicalSelection([], null);
         return new AppointmentRequest(patientId,
             new VisitDetails(new VisitSelections(new([reason], null), new(symptoms, symptomsOther)), 5, null, VisitType.Consultation),
-            new ClinicalContext(new ClinicalContextSelections(empty, empty, new AllergyReport(AllergyReportStatus.NoKnownAllergies, empty))),
+            new ClinicalContext(new ClinicalContextSelections(empty, empty, new AllergyReport(allergyStatus, empty))),
             new AppointmentPreferences(), TriageConsent.Granted());
     }
 
@@ -653,7 +752,7 @@ public sealed class TriageTests
         private bool _inTransaction;
 
         public SyntheticStore(bool emergency = false, string? otherText = null, bool additionalSymptom = false,
-            bool synthetic = true)
+            bool synthetic = true, bool enabled = true, bool reviewed = true)
         {
             _account = new(new EmailAddress("fixture@example.test"), new PasswordHash("fixture"), UserRole.Patient);
             _patient = new(_account.Id, new PatientDemographics("Synthetic", "Patient", new DateOnly(1990, 1, 1)),
@@ -663,17 +762,16 @@ public sealed class TriageTests
             _staffAccount = new(new EmailAddress("staff-fixture@example.test"), new PasswordHash("fixture"), UserRole.StaffMember);
             _request = FixtureRequest(_patient.Id, otherText, emergency, additionalSymptom);
             _options = FixtureOptions();
+            _options.Enabled = enabled;
             if (!synthetic)
             {
                 _options.SyntheticFixture = false;
-                _options.MappingVersion = "approved-mapping-test";
                 _options.EmergencyPolicyVersion = "approved-emergency-test";
                 _options.ModelCompatibilityEvidence = "approved-model-review-test";
                 _options.EmergencyGuidance = "Test-only stand-in for persisted approved guidance.";
             }
-            if (additionalSymptom)
-                _options.CatalogueMappings =
-                    [.. _options.CatalogueMappings, new(ClinicalCatalogueCategory.Symptoms, AdditionalSymptomId, "fixture_second")];
+            if (!reviewed)
+                _options.EmergencyPolicyVersion = null;
             _request.Submit();
             _request.StartValidation();
             _request.RecordValidationOutcome(true);
@@ -705,20 +803,34 @@ public sealed class TriageTests
             return service.GetStatusAsync(accountId, _request.Id, default);
         }
 
-        public Task<bool> HasConfirmedAppointmentAsync(Guid patientId, Guid requestId, CancellationToken cancellationToken)
+        public Task<HospitalManagement.Domain.Appointments.Aggregates.Appointment?> FindLinkedAsync(
+            Guid requestId, CancellationToken cancellationToken)
         {
-            Assert.Equal(_patient.Id, patientId);
             Assert.Equal(_request.Id, requestId);
             ConfirmationReads++;
-            return Task.FromResult(HasConfirmation);
+            if (!HasConfirmation)
+                return Task.FromResult<HospitalManagement.Domain.Appointments.Aggregates.Appointment?>(null);
+
+            var offer = _request.Proposal!;
+            var appointment = new HospitalManagement.Domain.Appointments.Aggregates.Appointment(_patient.Id,
+                offer.DoctorId, offer.FacilityId, offer.RoomId, new(offer.Start, offer.End), "Fixture", requestId, offer.NurseId);
+            appointment.Confirm();
+            return Task.FromResult<HospitalManagement.Domain.Appointments.Aggregates.Appointment?>(appointment);
         }
+
+        public Task<ProposalSlotSummary> ReadSlotAsync(Guid facilityId, Guid doctorId, Guid? nurseId, Guid? roomId,
+            DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken) =>
+            Task.FromResult(new ProposalSlotSummary("Facility", "Doctor", null, null, "Etc/UTC", start, end));
+
+        public Task<AppointmentProposalResponse?> RecoverConfirmationAsync(Guid patientId, Guid requestId,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public TriageAttempt PolicyBlock()
         {
             var input = Assert.IsType<TriageInputSnapshot>(new TriageInputMapper(_options)
                 .Map(_request, _patient.Demographics.Age).Input);
             return new(TriageAttemptOutcome.Blocked, TriageInferenceStatus.Success, "score_policy_blocked",
-                TriageDecisionPolicy.Id, TriageDecisionPolicy.Version, _options.MappingVersion, "1.0",
+                TriageDecisionPolicy.Id, TriageDecisionPolicy.Version, TriageInputMapper.InputVersion, "1.0",
                 Guid.NewGuid(), input, _options.ModelId, _options.ModelVersion, 40, 1, false, [], null,
                 "Synthetic policy blocker.", [], null, false, false,
                 _options.EmergencyPolicyVersion, _options.ModelCompatibilityEvidence);
@@ -809,21 +921,32 @@ public sealed class TriageTests
     private sealed class SyntheticPython(double score = 47.5, bool delay = false) : HttpMessageHandler
     {
         public string? RequestBody { get; private set; }
+        public bool Loaded { get; init; } = true;
+        public bool Unreachable { get; init; }
+        public bool Malformed { get; init; }
+        public bool WrongCorrelation { get; init; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (Unreachable) throw new HttpRequestException("Synthetic connection failure.");
             if (delay) await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             if (request.Method == HttpMethod.Get)
             {
                 Assert.Equal("/v1/models", request.RequestUri?.AbsolutePath);
                 return Reply(new[] { new { model_id = "synthetic-model", model_version = "fixture-1",
-                    contract_version = "1.0", loaded = true, target = "urgency_score" } });
+                    contract_version = "1.0", loaded = Loaded, target = "urgency_score" } });
             }
 
             Assert.Equal("/v1/triage/predict", request.RequestUri?.AbsolutePath);
             RequestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+            if (Malformed)
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{", System.Text.Encoding.UTF8, "application/json")
+                };
             using var json = JsonDocument.Parse(RequestBody);
-            return Reply(new { request_id = json.RootElement.GetProperty("request_id").GetGuid(), urgency_score = score,
+            var correlation = WrongCorrelation ? Guid.NewGuid() : json.RootElement.GetProperty("request_id").GetGuid();
+            return Reply(new { request_id = correlation, urgency_score = score,
                 model_id = "synthetic-model", model_version = "fixture-1", inference_status = "success", latency_ms = 1.0 });
         }
 

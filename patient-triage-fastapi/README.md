@@ -88,13 +88,13 @@ The four multi-value fields are converted to the semicolon-delimited representat
 }
 ```
 
-The numeric score above is illustrative; actual output comes from the model artifact.
+The numeric score above is illustrative. The API returns the model's score without decimal rounding. The score must be finite and between 0 and 100 inclusive. .NET interprets the score and owns the urgency bands and workflow decisions.
 
 ## Error behavior
 
 - `422`: Pydantic request validation failure (invalid UUID, contract version, missing/extra fields, invalid types, invalid code lists, or out-of-range numeric values).
 - `503`: model not loaded; readiness and prediction are unavailable.
-- `500`: unexpected inference failure. Internal exception details are logged, not returned to the client.
+- `500`: inference failure, including a non-finite or out-of-range model score. The response uses `INFERENCE_FAILED`. Internal exception details are logged.
 
 ## Training/inference encoding parity
 
@@ -112,4 +112,4 @@ This API adapter preserves that representation. The saved sklearn Pipeline conta
 pytest -q
 ```
 
-These tests cover request conversion, validation, readiness behavior, and route responses. They are not a substitute for clinical validation.
+The API tests cover request validation, readiness, exact score transport around the .NET policy thresholds, and rejection of invalid model scores. The controlled score tests run independently of artifact readiness.

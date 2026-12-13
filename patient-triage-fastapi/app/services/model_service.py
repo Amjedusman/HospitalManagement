@@ -123,8 +123,15 @@ class ModelService:
     @staticmethod
     def _join_or_missing(values: list[str]) -> str | None:
         # Empty API lists represent missing values. The fitted training
-        # transformer maps missing values to its __MISSING__ token.
-        return ";".join(values) if values else None
+        # transformer maps missing values to its __MISSING__ token. An
+        # unrecognized entry contributes no fitted feature, even if the text
+        # contains the training delimiter or spells the reserved missing token.
+        if not values:
+            return None
+        return ";".join(
+            "__UNSEEN_SELECTION__" if ";" in value or value == "__MISSING__" else value
+            for value in values
+        )
 
 
 model_service = ModelService()

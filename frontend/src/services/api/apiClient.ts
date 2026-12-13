@@ -16,6 +16,7 @@ export interface ApiError {
   message: string
   status: number | null
   errors: unknown
+  code?: string
 }
 
 interface RetryableRequestConfig extends InternalAxiosRequestConfig {
@@ -54,6 +55,7 @@ function normalizeApiError(error: AxiosError): ApiError {
     status: error.response?.status ?? null,
 
     errors: responseData?.errors ?? null,
+    code: typeof responseData?.code === 'string' ? responseData.code : undefined,
   }
 }
 

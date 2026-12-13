@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import type { ApiError } from '@/services/api/apiClient'
 import TriageStatus from '../components/triage/TriageStatus'
+import AppointmentProposalResponse from '../components/AppointmentProposalResponse'
 import { useAppointmentRequestStatus } from '../hooks/useAppointmentRequestStatus'
 import {
   allergyText, pregnancyStatuses, selectionText, appointmentRequestService, appointmentRequestsKey, appointmentRequestsPath,
@@ -67,6 +68,8 @@ function RequestDetail({ accountId, requestId }: { accountId: string; requestId:
         </button>
         {status === 'Draft' && <div><Link to={appointmentRequestsPath + '/' + requestId + '/draft'}>Resume draft</Link></div>}
       </section>
+      {current.data && (current.data.proposal || current.data.appointment) &&
+        <AppointmentProposalResponse accountId={accountId} current={current.data} actionsEnabled={!current.isError} />}
       <section className={styles.card}>
         <h2>Visit</h2>
         <dl className={styles.details}>

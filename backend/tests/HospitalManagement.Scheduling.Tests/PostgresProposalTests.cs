@@ -142,11 +142,11 @@ public sealed partial class PostgresSchedulingTests
     }
 
     private static async Task<Guid> SeedFinalTriageAsync(
-        Fixture fixture, TriageDecision decision, UrgencyBand band, bool expiredProposal = false)
+        Fixture fixture, TriageDecision decision, UrgencyBand band, bool expiredProposal = false, int patientIndex = 0)
     {
         var selection = new ClinicalSelection([new(Guid.NewGuid(), "test", "Test")], null);
         var empty = new ClinicalSelection([], null);
-        var request = new AppointmentRequest(fixture.Patients[0].Id,
+        var request = new AppointmentRequest(fixture.Patients[patientIndex].Id,
             new VisitDetails(new VisitSelections(selection, selection), 1, null, VisitType.Consultation),
             new ClinicalContext(new ClinicalContextSelections(empty, empty, new AllergyReport(AllergyReportStatus.NoKnownAllergies, empty))),
             new AppointmentPreferences(DateOnly.FromDateTime(Start.UtcDateTime), preferredDoctorId: fixture.Doctors[0].Id,

@@ -46,6 +46,8 @@ internal sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appoin
         builder.HasIndex(a => new { a.NurseId, a.Status });
         builder.HasIndex(a => new { a.RoomId, a.Status });
         builder.HasIndex(a => a.AppointmentRequestId)
+            .IsUnique()
+            .HasFilter("\"AppointmentRequestId\" IS NOT NULL")
             .HasDatabaseName("IX_Appointments_AppointmentRequestId");
     }
 }

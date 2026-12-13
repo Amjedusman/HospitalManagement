@@ -85,14 +85,16 @@ public sealed record AppointmentProposal
 
     public bool IsExpired(DateTimeOffset now) => Status == ProposalStatus.Pending && now >= ExpiresAt;
 
-    public AppointmentProposal Accept()
+    public AppointmentProposal Accept() => Accept(DateTimeOffset.UtcNow);
+
+    public AppointmentProposal Accept(DateTimeOffset now)
     {
         if (Status != ProposalStatus.Pending)
         {
             throw new InvalidOperationException("Only a pending proposal can be accepted.");
         }
 
-        if (IsExpired(DateTimeOffset.UtcNow))
+        if (IsExpired(now))
         {
             throw new InvalidOperationException("The proposal has expired.");
         }

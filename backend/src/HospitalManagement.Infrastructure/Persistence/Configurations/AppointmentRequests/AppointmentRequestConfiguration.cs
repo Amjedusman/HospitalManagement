@@ -21,6 +21,7 @@ internal sealed class AppointmentRequestConfiguration : IEntityTypeConfiguration
 
         builder.Property(r => r.LatestTriageDecision).HasStringEnumConversion();
         builder.Property(r => r.TriageModelVersion);
+        builder.Property(r => r.AnotherSlotRequestedAt);
         builder.Property(r => r.ValidationFailureReason).HasMaxLength(500);
         builder.Property(r => r.TriageFailureReason).HasMaxLength(500);
         builder.Property(r => r.ReferralReason).HasMaxLength(500);
