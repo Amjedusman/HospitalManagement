@@ -11,6 +11,7 @@ export const API_ENDPOINTS = {
   },
 
   patients: {
+    list: `${API_PREFIX}/patients`,
     register: `${API_PREFIX}/patients`,
     me: `${API_PREFIX}/patients/me`,
   },
@@ -42,6 +43,8 @@ export const API_ENDPOINTS = {
   },
 
   administrators: {
+    users: `${API_PREFIX}/administrators/users`,
+    user: (id: string) => `${API_PREFIX}/administrators/users/${encodeURIComponent(id)}`,
     register: `${API_PREFIX}/administrators`,
     test: `${API_PREFIX}/administrators/admin-test`,
   },

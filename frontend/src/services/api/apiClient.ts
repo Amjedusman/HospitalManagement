@@ -22,10 +22,12 @@ export interface ApiError {
 interface RetryableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean
   expectedAccountId?: string
+  replayAfterRefresh?: boolean
 }
 
 export interface AccountScopedRequestConfig extends AxiosRequestConfig {
   expectedAccountId: string
+  replayAfterRefresh?: boolean
 }
 
 export const apiClient = axios.create({
@@ -125,6 +127,13 @@ apiClient.interceptors.response.use(
         if (originalRequest.expectedAccountId &&
             originalRequest.expectedAccountId !== authResponse.userId) {
           return Promise.reject(new CanceledError('The active account changed.'))
+        }
+
+        if (originalRequest.replayAfterRefresh === false) {
+          return Promise.reject({
+            ...normalizeApiError(error),
+            message: 'Your session was renewed. Submit the form again.',
+          })
         }
 
         originalRequest.headers.set(

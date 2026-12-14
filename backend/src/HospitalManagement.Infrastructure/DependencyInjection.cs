@@ -70,6 +70,8 @@ public static class DependencyInjection
         services.AddScoped<IAppointmentClinicalCatalogueRepository, AppointmentClinicalCatalogueRepository>();
         services.AddScoped<IPortalSettingsRepository, PortalSettingsRepository>();
         services.AddScoped<IPatientProfileRepository, PatientProfileRepository>();
+        services.AddScoped<IPatientDirectoryRepository, PatientDirectoryRepository>();
+        services.AddScoped<IUserDirectoryRepository, UserDirectoryRepository>();
         services.AddScoped<ICreateDoctorRepository, CreateDoctorRepository>();
         services.AddScoped<ICreateNurseRepository, CreateNurseRepository>();
         services.AddScoped<ICreateAdministratorRepository, CreateAdministratorRepository>();

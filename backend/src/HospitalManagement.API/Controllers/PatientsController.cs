@@ -14,14 +14,24 @@ public sealed class PatientsController : ControllerBase
 {
     private readonly ICreatePatientService _createPatientService;
     private readonly IPatientProfileService _patientProfileService;
+    private readonly IPatientDirectoryService _patientDirectory;
 
     public PatientsController(
         ICreatePatientService patientService,
-        IPatientProfileService patientProfileService)
+        IPatientProfileService patientProfileService,
+        IPatientDirectoryService patientDirectory)
     {
         _createPatientService = patientService;
         _patientProfileService = patientProfileService;
+        _patientDirectory = patientDirectory;
     }
+
+    [Authorize(Roles = "Administrator,StaffMember")]
+    [HttpGet]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public Task<PatientDirectoryPage> ListPatients(
+        CancellationToken cancellationToken, [FromQuery] string? search = null, [FromQuery] int page = 1)
+        => _patientDirectory.ListAsync(search, page, cancellationToken);
 
     [Authorize(Roles = "Administrator,StaffMember")]
     [HttpPost]

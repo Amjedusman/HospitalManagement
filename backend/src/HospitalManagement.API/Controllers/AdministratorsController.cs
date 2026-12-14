@@ -13,11 +13,28 @@ namespace HospitalManagement.API.Controllers;
 public sealed class AdministratorsController : ControllerBase
 {
     private readonly ICreateAdministratorService _createAdministratorService;
+    private readonly IUserDirectoryService _userDirectory;
 
     public AdministratorsController(
-        ICreateAdministratorService createAdministratorService)
+        ICreateAdministratorService createAdministratorService, IUserDirectoryService userDirectory)
     {
         _createAdministratorService = createAdministratorService;
+        _userDirectory = userDirectory;
+    }
+
+    [Authorize(Roles = "Administrator")]
+    [HttpGet("users")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public Task<UserDirectoryPage> ListUsers([FromQuery] UserDirectoryQuery query, CancellationToken cancellationToken)
+        => _userDirectory.ListAsync(query, cancellationToken);
+
+    [Authorize(Roles = "Administrator")]
+    [HttpGet("users/{userId}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<UserDirectoryDetails>> GetUser(Guid userId, CancellationToken cancellationToken)
+    {
+        var user = await _userDirectory.FindAsync(userId, cancellationToken);
+        return user is null ? Problem(statusCode: StatusCodes.Status404NotFound) : Ok(user);
     }
 
     [Authorize(Roles = "Administrator")]

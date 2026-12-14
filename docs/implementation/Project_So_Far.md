@@ -106,7 +106,27 @@ Applied `20261213122645_AddDoctorDepartment` to local Development PostgreSQL at 
 
 From `backend`, the Release build and EF pending-model check passed. The non-PostgreSQL solution suite passed 124 tests. The three targeted PostgreSQL registration tests passed in an isolated database, covering the JSON response and database reload, invalid department rollback, and rollback after a doctor write fails.
 
-Manual API verification remains pending. Restart the API, authenticate as an Administrator, then send a new synthetic registration to `POST /api/doctors` with `doctor.department`. Expect `201` and the trimmed `department` in the response. Query `"Doctors"` by the returned `doctorId` to verify the stored value. The existing frontend has no doctor registration form.
+The Administrator dashboard now provides the doctor registration form, including Department. To check a new registration manually, authenticate as an Administrator, submit a synthetic doctor, and open the Doctors directory and the account detail page. The response and both views should show the normalized department. The profile can also be checked in `"Doctors"` by its returned `doctorId`.
+
+### Administrator and Staff Member user management
+
+The dashboards reuse the five existing registration services and their role-specific payloads. The selected endpoint determines the account role, and account and profile creation remain part of the existing single Unit of Work transaction.
+
+| API | Authorized roles | Behavior |
+| --- | --- | --- |
+| `POST /api/patients` | Administrator, Staff Member | Registers a patient |
+| `POST /api/doctors`, `POST /api/nurses`, `POST /api/staff-members`, `POST /api/administrators` | Administrator | Registers the profile and account for the selected role |
+| `GET /api/administrators/users` | Administrator | Lists accounts with optional role and literal case-insensitive name or email search, 25-account pages, and global counts |
+| `GET /api/administrators/users/{userId}` | Administrator | Loads account and role-specific profile details by account ID |
+| `GET /api/patients` | Administrator, Staff Member | Lists registered patients across staff accounts, with name or email search and pagination |
+
+The directory includes accounts with missing profiles. For duplicate legacy profiles of the same role, it displays the matching profile with the lowest ID. Doctor Department and Staff Role are included where applicable. Only Administrator patient details include date of birth and phone number. The responses omit credentials, session data, and clinical data.
+
+The Administrator overview at `/admin/dashboard` links to `/admin/users/patients`, `/admin/users/doctors`, `/admin/users/nurses`, `/admin/users/staff-members`, and `/admin/users/administrators`. Each category supports details at `/admin/users/{category}/{userId}`. All five forms are available at `/admin/register`. The Staff Member overview at `/staff/dashboard` links to `/staff/patients` and `/staff/patients/register`. Registration refreshes the relevant lists and counts.
+
+The directory uses the existing schema. This feature requires no migration.
+
+The backend Release build, frontend production build, and changed-file ESLint checks passed. Eight endpoint-authorization tests and five PostgreSQL directory and doctor-registration tests passed. HTTP checks against the isolated PostgreSQL database covered authentication, authorization, category filtering, global counts, details, and validation. Automated headless Edge checks covered all five category routes and registration forms, detail deep links and refresh, browser back and forward, Staff Member registration and cross-staff patient visibility, the unauthorized redirect, and table scrolling at a 390-pixel viewport. Developer checks for loading, empty and retry states and broader responsive coverage remain pending.
 
 API startup expects `ConnectionStrings:HospitalManagementConnection`, `Jwt:Issuer`, `Jwt:Audience`, and `Jwt:SecretKey`. Configure `Frontend:AllowedOrigins` for deployment. In Development, the API defaults to `http://localhost:5173` when no origins are configured. The signing key must be at least 32 bytes. The configured token lifetimes are 15 minutes for access tokens and seven days for refresh tokens. The HTTPS launch profile uses `https://localhost:7021`, which matches [frontend/.env.example](../../frontend/.env.example). The allowed origins must include the frontend's actual scheme, host, and port for browser authentication to work.
 
@@ -117,7 +137,7 @@ API startup expects `ConnectionStrings:HospitalManagementConnection`, `Jwt:Issue
 - **Login and navigation.** The login form submits email and password, shows submission and error states, and redirects to the originally requested route when available or to the signed-in user's dashboard. Route guards redirect unauthenticated users to login and role mismatches to `/unauthorized`.
 - **Session handling.** The frontend holds the access token in memory and attaches it as a bearer token through Axios. It sends requests with credentials so the browser can handle the refresh cookie. Startup attempts to restore the session through `/api/auth/refresh`. A `401` from a protected API call can trigger a shared refresh request and one retry of the original call.
 - **Logout.** The dashboard waits for an in-flight refresh, prevents new refresh attempts during logout, and calls `POST /api/auth/logout`. The frontend clears its local user and token state and navigates to `/login` even if the request fails. Server-side revocation and cookie clearing depend on the request succeeding.
-- **API integration.** `VITE_API_BASE_URL` is required and validated as a URL. The shared client normalizes errors and defines endpoint paths for the current API. Registration forms and frontend registration services are pending.
+- **API integration.** `VITE_API_BASE_URL` is required and validated as a URL. The shared client normalizes errors and defines endpoint paths for the current API. Administrator and Staff Member registration forms use the existing role-specific endpoints.
 
 | Role | Dashboard route | Current UI |
 | --- | --- | --- |
@@ -542,7 +562,7 @@ The following developer manual checks remain pending. Use a disposable environme
 ## Testing and remaining work
 
 - **Coverage.** The solution contains xUnit Domain, triage, and scheduling test projects. The scheduling project has TZDB tests and opt-in PostgreSQL coverage. The frontend provides `dev`, `build`, `lint`, and `preview` scripts, with no test script.
-- **Account management.** Administrative management of patient and workforce profiles, registration screens, and a first-administrator bootstrap path are pending. Administrator registration itself requires an existing administrator role.
+- **Account management.** An existing Administrator can register users and view account details. Staff Members can register and list patients. A first-administrator bootstrap path remains pending.
 - **Core portal workflow.** The developer confirmed appointment intake through `AwaitingTriage`. Task 2.2 adds triage orchestration, Task 3.1 adds the scheduling foundation, Task 3.2 adds automatic proposals, and Task 3.3 adds patient responses and appointment confirmation. Appointment management, rescheduling, and cancellation remain future work.
 - **Other portal workflows.** Clinical records and lab report access, insurance verification, billing and payments, documents, messaging, medication refills, reminders and notifications, and portal settings have modeled foundations where described above. Their user-facing workflows are pending, along with localization.
 - **Operational readiness.** Persistent automated role and session tests, browser-level cookie and logout verification in the deployment environment, and applying migrations as part of deployment remain open. The API startup does not apply migrations automatically.

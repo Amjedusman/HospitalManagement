@@ -31,6 +31,7 @@ public static class DependencyInjection
         // Register Application Layer dependencies here
         services.AddScoped<ICreatePatientService, CreatePatientService>();
         services.AddScoped<IPatientProfileService, PatientProfileService>();
+        services.AddScoped<IPatientDirectoryService, PatientDirectoryService>();
         services.AddScoped<IAppointmentRequestService, AppointmentRequestService>();
         services.TryAddSingleton<AppointmentProposalOptions>();
         services.AddScoped<IAppointmentProposalService, AppointmentProposalService>();
@@ -42,6 +43,7 @@ public static class DependencyInjection
         services.AddScoped<ICreateDoctorService, CreateDoctorService>();
         services.AddScoped<ICreateNurseService, CreateNurseService>();
         services.AddScoped<ICreateAdministratorService, CreateAdministratorService>();
+        services.AddScoped<IUserDirectoryService, UserDirectoryService>();
         services.AddScoped<ICreateStaffMemberService, CreateStaffMemberService>();
         services.AddScoped<IAuthService, AuthService>();
 

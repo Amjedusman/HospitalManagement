@@ -12,6 +12,10 @@ import UnauthorizedPage from '@/pages/UnauthorizedPage'
 import LoginPage from '@/features/auth/pages/LoginPage'
 
 import AdministratorDashboard from '@/features/administrators/pages/AdministratorDashboard'
+import AdministratorRegistrationPage from '@/features/administrators/pages/AdministratorRegistrationPage'
+import UserCategoryPage from '@/features/administrators/pages/UserCategoryPage'
+import UserDetailsPage from '@/features/administrators/pages/UserDetailsPage'
+import { userCategories } from '@/features/administrators/userCategories'
 import DoctorDashboard from '@/features/doctors/pages/DoctorDashboard'
 import NurseDashboard from '@/features/nurses/pages/NurseDashboard'
 import PatientDashboard from '@/features/patients/pages/PatientDashboard'
@@ -21,6 +25,8 @@ import AppointmentRequestFormPage from '@/features/appointment-requests/pages/Ap
 import AppointmentRequestDetailPage from '@/features/appointment-requests/pages/AppointmentRequestDetailPage'
 import { appointmentRequestsPath } from '@/features/appointment-requests/services/appointmentRequestService'
 import StaffDashboard from '@/features/staff-members/pages/StaffDashboard'
+import StaffPatientsPage from '@/features/staff-members/pages/StaffPatientsPage'
+import StaffRegistrationPage from '@/features/staff-members/pages/StaffRegistrationPage'
 
 import ProtectedRoute from './ProtectedRoute'
 import RoleBasedRoute from './RoleBasedRoute'
@@ -49,6 +55,13 @@ export default function AppRouter() {
               path="/admin/dashboard"
               element={<AdministratorDashboard />}
             />
+            <Route path="/admin/register" element={<AdministratorRegistrationPage />} />
+            {userCategories.map((category) => (
+              <Route key={category.slug} path={`/admin/users/${category.slug}`}>
+                <Route index element={<UserCategoryPage key={category.slug} category={category} />} />
+                <Route path=":userId" element={<UserDetailsPage category={category} />} />
+              </Route>
+            ))}
           </Route>
 
           {/* Doctor */}
@@ -73,6 +86,8 @@ export default function AppRouter() {
               path="/staff/dashboard"
               element={<StaffDashboard />}
             />
+            <Route path="/staff/patients" element={<StaffPatientsPage />} />
+            <Route path="/staff/patients/register" element={<StaffRegistrationPage />} />
           </Route>
 
           {/* Patient */}
