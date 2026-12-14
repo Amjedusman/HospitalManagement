@@ -19,7 +19,11 @@ public sealed record VisitSchedulingRequirements(
     string? DoctorSpecialty = null,
     string? NurseSpecialty = null,
     RoomType? RoomType = null,
-    IReadOnlyList<ResourceRequirement>? AdditionalResources = null);
+    IReadOnlyList<ResourceRequirement>? AdditionalResources = null)
+{
+    internal Guid? RequiredFacilityId { get; init; }
+    internal string? DoctorDepartment { get; init; }
+}
 
 public sealed record SchedulingCandidate(
     SchedulingResources Resources, AppointmentSchedule Schedule, VisitSchedulingRequirements Requirements);

@@ -1231,6 +1231,11 @@ namespace HospitalManagement.Infrastructure.Persistence.Migrations
                             b1.Property<Guid>("AppointmentRequestId")
                                 .HasColumnType("uuid");
 
+                            b1.Property<string>("Department")
+                                .HasMaxLength(100)
+                                .HasColumnType("character varying(100)")
+                                .HasColumnName("Preferences_Department");
+
                             b1.Property<DateOnly?>("EarliestDate")
                                 .HasColumnType("date")
                                 .HasColumnName("Preferences_EarliestDate");

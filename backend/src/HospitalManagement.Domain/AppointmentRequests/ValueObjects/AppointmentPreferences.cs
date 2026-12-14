@@ -1,4 +1,5 @@
 using HospitalManagement.Domain.AppointmentRequests.Enums;
+using HospitalManagement.Domain.HealthcareProfessionals.Doctors.Aggregates;
 
 namespace HospitalManagement.Domain.AppointmentRequests.ValueObjects;
 
@@ -9,13 +10,15 @@ public sealed record AppointmentPreferences
     public PreferredTimeOfDay PreferredTimeOfDay { get; }
     public Guid? PreferredDoctorId { get; }
     public Guid? PreferredFacilityId { get; }
+    public string? Department { get; }
 
     public AppointmentPreferences(
         DateOnly? earliestDate = null,
         DateOnly? latestDate = null,
         PreferredTimeOfDay preferredTimeOfDay = PreferredTimeOfDay.Any,
         Guid? preferredDoctorId = null,
-        Guid? preferredFacilityId = null)
+        Guid? preferredFacilityId = null,
+        string? department = null)
     {
         if (earliestDate.HasValue && latestDate.HasValue && earliestDate > latestDate)
         {
@@ -45,5 +48,10 @@ public sealed record AppointmentPreferences
         PreferredTimeOfDay = preferredTimeOfDay;
         PreferredDoctorId = preferredDoctorId;
         PreferredFacilityId = preferredFacilityId;
+        Department = string.IsNullOrWhiteSpace(department) ? null : department.Trim();
+        if (Department?.Length > Doctor.DepartmentMaxLength)
+        {
+            throw new ArgumentException("Department cannot exceed 100 characters.", nameof(department));
+        }
     }
 }

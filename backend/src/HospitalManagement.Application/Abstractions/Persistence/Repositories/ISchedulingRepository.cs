@@ -1,6 +1,5 @@
 using HospitalManagement.Application.Features.Scheduling.DTO.Requests;
 using HospitalManagement.Application.Features.Scheduling.DTO.Responses;
-using HospitalManagement.Domain.AppointmentRequests.Enums;
 using HospitalManagement.Domain.Appointments.Aggregates;
 using HospitalManagement.Domain.Appointments.ValueObjects;
 using HospitalManagement.Domain.HealthcareProfessionals.Doctors.Aggregates;
@@ -34,9 +33,10 @@ public interface ISchedulingRepository
     Task<bool> HasAppointmentConflictAsync(
         SchedulingResources resources, AppointmentSchedule interval, CancellationToken cancellationToken,
         bool atSelectedFacilityOnly = false);
-    Task<IReadOnlyList<Guid>> FindFacilitiesForVisitAsync(VisitType visitType, CancellationToken cancellationToken);
+    Task<IReadOnlyList<FacilityOption>> ListProvisionedFacilitiesAsync(CancellationToken cancellationToken);
     Task<FacilitySchedulingResources> FindFacilityResourcesAsync(
-        Guid facilityId, bool needsNurse, bool needsRoom, CancellationToken cancellationToken);
+        Guid facilityId, bool needsNurse, bool needsRoom, CancellationToken cancellationToken,
+        string? doctorDepartment = null);
     Task<IReadOnlyList<OccupiedSchedulingInterval>> ReadOccupiedIntervalsAsync(
         Guid patientId, FacilitySchedulingResources resources, AppointmentSchedule interval, CancellationToken cancellationToken);
 

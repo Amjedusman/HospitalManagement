@@ -798,7 +798,7 @@ public sealed class TriageTests
 
         public Task<AppointmentRequestResult<AppointmentRequestStatusResponse>> GetStatusAsync(Guid accountId)
         {
-            var service = new AppointmentRequestService(this, this, this, null!, null!, null!, this, this,
+            var service = new AppointmentRequestService(this, this, this, null!, null!, null!, null!, this, this,
                 _options, new AppointmentRequestOptions(null), this);
             return service.GetStatusAsync(accountId, _request.Id, default);
         }

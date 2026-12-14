@@ -68,11 +68,16 @@ internal sealed class ProposalCandidateSearch(
         var startWindow = new AppointmentSchedule(first, last.AddTicks(TicksPerMicrosecond));
         var coverageWindow = new AppointmentSchedule(first, last.Add(duration));
         var (firstDate, lastDate) = SchedulingService.FacilityDates(coverageWindow);
-        var facilities = await repository.FindFacilitiesForVisitAsync(requirements.VisitType, cancellationToken);
+        requirements = AppointmentProposalPolicy.ApplyPreferences(requirements, preferences);
+        var facilities = await repository.ListProvisionedFacilitiesAsync(cancellationToken);
         SchedulingCandidate? best = null;
         ProposalSearchResult? undiscovered = null;
-        foreach (var facilityId in facilities)
+        foreach (var facility in facilities)
         {
+            var facilityId = facility.Id;
+            if (requirements.DoctorDepartment is not null && facilityId != requirements.RequiredFacilityId)
+                continue;
+
             var policy = await repository.ReadFacilityScheduleAsync(facilityId, firstDate, lastDate, cancellationToken);
             if (policy is null || timeZone.FindCanonicalId(policy.TimeZoneId) is null)
             {
@@ -87,7 +92,8 @@ internal sealed class ProposalCandidateSearch(
             }
 
             var assigned = await repository.FindFacilityResourcesAsync(
-                facilityId, requirements.RequiresNurse, requirements.RequiresRoom, cancellationToken);
+                facilityId, requirements.RequiresNurse, requirements.RequiresRoom, cancellationToken,
+                requirements.DoctorDepartment);
             if (assigned.DoctorIds.Count == 0 || (requirements.RequiresNurse && assigned.NurseIds.Count == 0) ||
                 (requirements.RequiresRoom && assigned.RoomIds.Count == 0))
             {

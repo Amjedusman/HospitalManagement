@@ -91,9 +91,19 @@ internal sealed class AppointmentRequestValidation
             preferences?.PreferredTimeOfDay, "appointmentPreferences.preferredTimeOfDay");
         var doctorId = PreferenceId(preferences?.PreferredDoctorId, "appointmentPreferences.preferredDoctorId");
         var facilityId = PreferenceId(preferences?.PreferredFacilityId, "appointmentPreferences.preferredFacilityId");
+        var department = preferences?.Department?.Trim();
+        if (department?.Length == 0) department = null;
+        if (department?.Length > HospitalManagement.Domain.HealthcareProfessionals.Doctors.Aggregates.Doctor.DepartmentMaxLength)
+            Add("appointmentPreferences.department", "Enter a department of 100 characters or fewer.");
+        if (doctorId.HasValue && (!facilityId.HasValue || department is null))
+            Add("appointmentPreferences.preferredDoctorId", "Select a facility and department before selecting a doctor.");
 
         if (submitting)
         {
+            if (!facilityId.HasValue)
+                Add("appointmentPreferences.preferredFacilityId", "Select a facility.");
+            if (department is null)
+                Add("appointmentPreferences.department", "Select a department.");
             CheckBookingDate(earliest, earliestField, rules, now);
             CheckBookingDate(latest, latestField, rules, now);
             if (input.TriageConsentGranted != true)
@@ -116,7 +126,7 @@ internal sealed class AppointmentRequestValidation
             new(new VisitSelections(reason, symptoms), visit?.DurationInDays, onset, visitType),
             new(new ClinicalContextSelections(medicalHistory, medications, new AllergyReport(allergyStatus, allergies)),
                 pregnancyStatus),
-            new(earliest, latest, timeOfDay ?? PreferredTimeOfDay.Any, doctorId, facilityId));
+            new(earliest, latest, timeOfDay ?? PreferredTimeOfDay.Any, doctorId, facilityId, department));
     }
 
     private ClinicalSelection Selection(

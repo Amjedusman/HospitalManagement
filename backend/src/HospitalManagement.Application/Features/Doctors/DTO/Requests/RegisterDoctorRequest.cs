@@ -24,4 +24,5 @@ public sealed record DoctorRegistrationDetailsRequest
 
     [Required]
     public required string Department { get; init; }
+    public IReadOnlyList<Guid>? FacilityIds { get; init; }
 }

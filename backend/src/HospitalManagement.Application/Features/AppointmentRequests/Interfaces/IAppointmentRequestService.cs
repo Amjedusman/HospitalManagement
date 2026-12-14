@@ -19,6 +19,8 @@ public interface IAppointmentRequestService
         Guid accountId, Guid requestId, CancellationToken cancellationToken);
     Task<AppointmentRequestResult<AppointmentRequestPreferenceOptions>> GetOptionsAsync(
         Guid accountId, CancellationToken cancellationToken);
+    Task<AppointmentRequestResult<IReadOnlyList<AppointmentDoctorOption>>> GetDoctorOptionsAsync(
+        Guid accountId, Guid? facilityId, string? department, CancellationToken cancellationToken);
     Task<AppointmentRequestResult<AppointmentCataloguePage>> SearchCatalogueAsync(
         Guid accountId, string? category, string? search, int page, CancellationToken cancellationToken);
 }

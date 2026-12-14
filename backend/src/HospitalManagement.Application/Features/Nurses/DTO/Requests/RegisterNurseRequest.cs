@@ -19,4 +19,5 @@ public sealed record NurseRegistrationDetailsRequest
     public required string FirstName { get; init; }
 
     public required string LastName { get; init; }
+    public IReadOnlyList<Guid>? FacilityIds { get; init; }
 }

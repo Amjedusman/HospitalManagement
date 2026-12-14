@@ -1,6 +1,7 @@
 using HospitalManagement.Application.Abstractions.Persistence;
 using HospitalManagement.Application.Abstractions.Persistence.Repositories;
 using HospitalManagement.Application.Abstractions.Security;
+using HospitalManagement.Application.Features.Scheduling.Interfaces;
 
 using HospitalManagement.Application.Features.Nurses.DTO.Requests;
 using HospitalManagement.Application.Features.Nurses.DTO.Responses;
@@ -20,17 +21,20 @@ public sealed class CreateNurseService : ICreateNurseService
     private readonly ICreateNurseRepository _createNurseRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPasswordHasher _passwordHasher;
+    private readonly IClinicianFacilityService _clinicianFacilities;
 
     public CreateNurseService(
         ICreateUserAccountRepository createUserAccountRepository,
         ICreateNurseRepository createNurseRepository,
         IUnitOfWork unitOfWork,
-        IPasswordHasher passwordHasher)
+        IPasswordHasher passwordHasher,
+        IClinicianFacilityService clinicianFacilities)
     {
         _createUserAccountRepository = createUserAccountRepository;
         _createNurseRepository = createNurseRepository;
         _unitOfWork = unitOfWork;
         _passwordHasher = passwordHasher;
+        _clinicianFacilities = clinicianFacilities;
     }
 
     public async Task<RegisterNurseResponse> RegisterAsync(
@@ -43,6 +47,8 @@ public sealed class CreateNurseService : ICreateNurseService
 
         try
         {
+            var facilityIds = await _clinicianFacilities.ValidateAndLockAsync(request.Nurse.FacilityIds, cancellationToken);
+
             // 1. Create EmailAddress value object
 
             var accountEmail = new EmailAddress(
@@ -86,6 +92,7 @@ public sealed class CreateNurseService : ICreateNurseService
             await _createNurseRepository.AddAsync(
                 nurse,
                 cancellationToken);
+            _clinicianFacilities.AssignNurse(nurse.Id, facilityIds);
 
             // 8. Save Nurse
 
@@ -107,7 +114,8 @@ public sealed class CreateNurseService : ICreateNurseService
                 Role = userAccount.Role.ToString(),
                 FirstName = nurse.FirstName,
                 LastName = nurse.LastName,
-                CreatedAt = nurse.CreatedAt
+                CreatedAt = nurse.CreatedAt,
+                FacilityIds = facilityIds
             };
         }
         catch

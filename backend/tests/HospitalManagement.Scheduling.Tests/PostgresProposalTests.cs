@@ -19,6 +19,68 @@ namespace HospitalManagement.Scheduling.Tests;
 public sealed partial class PostgresSchedulingTests
 {
     [PostgresFact]
+    public async Task DoctorOptionsRequireBothFacilityAssignmentAndDepartment()
+    {
+        await using var fixture = await Fixture.CreateAsync(otherDoctorDepartment: "Cardiology");
+        var unrelatedFacilities = await PostgresDoctorRegistrationTests.SeedRegistrationFacilitiesAsync(fixture.Services);
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<IAppointmentRequestService>();
+        var owner = fixture.Patients[0].UserAccountId;
+
+        var matches = await service.GetDoctorOptionsAsync(owner, fixture.Facility.Id, "  gEnErAl medicine ", default);
+        Assert.Equal(AppointmentRequestOutcome.Success, matches.Outcome);
+        Assert.Equal(fixture.Doctors[0].Id, Assert.Single(matches.Value!).Id);
+
+        var other = await service.GetDoctorOptionsAsync(owner, unrelatedFacilities[0], "General Medicine", default);
+        Assert.Equal(AppointmentRequestOutcome.Success, other.Outcome);
+        Assert.Empty(other.Value!);
+
+        Assert.Equal(AppointmentRequestOutcome.Invalid,
+            (await service.GetDoctorOptionsAsync(owner, Guid.NewGuid(), "General Medicine", default)).Outcome);
+        Assert.Equal(AppointmentRequestOutcome.Forbidden,
+            (await service.GetDoctorOptionsAsync(fixture.Doctors[0].UserAccountId, fixture.Facility.Id, "General Medicine", default)).Outcome);
+    }
+
+    [PostgresFact]
+    public async Task DepartmentFiltersEarlierDoctorsAndVisitCompatibilityDoesNotBlockConfirmation()
+    {
+        var options = ProposalPolicy();
+        options.VisitTypes["FollowUp"] = options.VisitTypes["Consultation"];
+        await using var fixture = await Fixture.CreateAsync(options, laterPreferredDoctor: true,
+            otherDoctorDepartment: "Cardiology");
+        var owner = fixture.Patients[0].UserAccountId;
+        var requestId = await SeedFinalTriageAsync(fixture, TriageDecision.Soon, UrgencyBand.Soon,
+            visitType: VisitType.FollowUp, department: " general medicine ");
+
+        Assert.Equal(ProposalGenerationOutcome.Created, (await GenerateAsync(fixture, owner, requestId)).Outcome);
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalManagementDbContext>();
+        var request = await db.AppointmentRequests.AsNoTracking().SingleAsync(item => item.Id == requestId);
+        Assert.Equal("general medicine", request.AppointmentPreferences.Department);
+        var proposal = Assert.IsType<AppointmentProposal>(request.Proposal);
+        Assert.Equal(fixture.Facility.Id, proposal.FacilityId);
+        Assert.Equal(fixture.Doctors[0].Id, proposal.DoctorId);
+        Assert.Equal(Start.AddMinutes(15), proposal.Start);
+        Assert.False(await db.Appointments.AnyAsync(item => item.AppointmentRequestId == requestId));
+        Assert.Equal(ProposalResponseOutcome.Success, (await AcceptAsync(fixture, owner, requestId)).Outcome);
+        Assert.True(await db.Appointments.AnyAsync(item => item.AppointmentRequestId == requestId));
+    }
+
+    [PostgresFact]
+    public async Task LegacyRequestCanUseFacilityWithoutListedVisitType()
+    {
+        var options = ProposalPolicy();
+        options.VisitTypes["FollowUp"] = options.VisitTypes["Consultation"];
+        await using var fixture = await Fixture.CreateAsync(options);
+        var owner = fixture.Patients[0].UserAccountId;
+        var requestId = await SeedFinalTriageAsync(fixture, TriageDecision.Routine, UrgencyBand.Routine,
+            visitType: VisitType.FollowUp);
+
+        Assert.Equal(ProposalGenerationOutcome.Created, (await GenerateAsync(fixture, owner, requestId)).Outcome);
+        Assert.Equal(ProposalResponseOutcome.Success, (await AcceptAsync(fixture, owner, requestId)).Outcome);
+    }
+
+    [PostgresFact]
     public async Task ConcurrentProposalsReuseOneSuggestionWithoutReservingResources()
     {
         await using var fixture = await Fixture.CreateAsync(ProposalPolicy());
@@ -142,15 +204,16 @@ public sealed partial class PostgresSchedulingTests
     }
 
     private static async Task<Guid> SeedFinalTriageAsync(
-        Fixture fixture, TriageDecision decision, UrgencyBand band, bool expiredProposal = false, int patientIndex = 0)
+        Fixture fixture, TriageDecision decision, UrgencyBand band, bool expiredProposal = false, int patientIndex = 0,
+        VisitType visitType = VisitType.Consultation, string? department = null)
     {
         var selection = new ClinicalSelection([new(Guid.NewGuid(), "test", "Test")], null);
         var empty = new ClinicalSelection([], null);
         var request = new AppointmentRequest(fixture.Patients[patientIndex].Id,
-            new VisitDetails(new VisitSelections(selection, selection), 1, null, VisitType.Consultation),
+            new VisitDetails(new VisitSelections(selection, selection), 1, null, visitType),
             new ClinicalContext(new ClinicalContextSelections(empty, empty, new AllergyReport(AllergyReportStatus.NoKnownAllergies, empty))),
             new AppointmentPreferences(DateOnly.FromDateTime(Start.UtcDateTime), preferredDoctorId: fixture.Doctors[0].Id,
-                preferredFacilityId: fixture.Facility.Id),
+                preferredFacilityId: fixture.Facility.Id, department: department),
             TriageConsent.Granted());
         request.Submit();
         request.StartValidation();

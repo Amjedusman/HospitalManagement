@@ -15,4 +15,5 @@ public sealed record RegisterNurseResponse
     public string LastName { get; init; } = string.Empty;
 
     public DateTimeOffset CreatedAt { get; init; }
+    public IReadOnlyList<Guid> FacilityIds { get; init; } = [];
 }

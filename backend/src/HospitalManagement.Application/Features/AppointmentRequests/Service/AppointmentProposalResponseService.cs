@@ -105,7 +105,8 @@ internal sealed class AppointmentProposalResponseService(
 
                     appointment = new Appointment(patient.Id, proposal.DoctorId, proposal.FacilityId, proposal.RoomId,
                         new(proposal.Start, proposal.End), storedReason, request.Id, proposal.NurseId);
-                    var validated = await scheduling.ValidateAndStageAsync(appointment, requirements, cancellationToken);
+                    var constraints = AppointmentProposalPolicy.ApplyPreferences(requirements, request.AppointmentPreferences);
+                    var validated = await scheduling.ValidateAndStageAsync(appointment, constraints, cancellationToken);
                     if (!validated.IsSchedulable) return new(ProposalResponseOutcome.SlotUnavailable);
 
                     now = clock.GetUtcNow();

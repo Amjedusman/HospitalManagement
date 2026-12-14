@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using HospitalManagement.Application.Abstractions.Persistence;
 using HospitalManagement.Application.Abstractions.Persistence.Repositories;
 using HospitalManagement.Application.Abstractions.Security;
+using HospitalManagement.Application.Features.Scheduling.Interfaces;
 
 using HospitalManagement.Application.Features.Doctors.DTO.Requests;
 using HospitalManagement.Application.Features.Doctors.DTO.Responses;
@@ -22,17 +23,20 @@ public sealed class CreateDoctorService : ICreateDoctorService
     private readonly ICreateDoctorRepository _createDoctorRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPasswordHasher _passwordHasher;
+    private readonly IClinicianFacilityService _clinicianFacilities;
 
     public CreateDoctorService(
         ICreateUserAccountRepository createUserAccountRepository,
         ICreateDoctorRepository createDoctorRepository,
         IUnitOfWork unitOfWork,
-        IPasswordHasher passwordHasher)
+        IPasswordHasher passwordHasher,
+        IClinicianFacilityService clinicianFacilities)
     {
         _createUserAccountRepository = createUserAccountRepository;
         _createDoctorRepository = createDoctorRepository;
         _unitOfWork = unitOfWork;
         _passwordHasher = passwordHasher;
+        _clinicianFacilities = clinicianFacilities;
     }
 
     public async Task<RegisterDoctorResponse> RegisterAsync(
@@ -45,6 +49,8 @@ public sealed class CreateDoctorService : ICreateDoctorService
 
         try
         {
+            var facilityIds = await _clinicianFacilities.ValidateAndLockAsync(request.Doctor.FacilityIds, cancellationToken);
+
             // 1. Create account value objects
 
             var accountEmail = new EmailAddress(
@@ -85,6 +91,7 @@ public sealed class CreateDoctorService : ICreateDoctorService
             await _createDoctorRepository.AddAsync(
                 doctor,
                 cancellationToken);
+            _clinicianFacilities.AssignDoctor(doctor.Id, facilityIds);
 
             // 7. Persist Doctor
 
@@ -107,7 +114,8 @@ public sealed class CreateDoctorService : ICreateDoctorService
                 FirstName = doctor.FirstName,
                 LastName = doctor.LastName,
                 Department = doctor.Department,
-                CreatedAt = doctor.CreatedAt
+                CreatedAt = doctor.CreatedAt,
+                FacilityIds = facilityIds
             };
         }
         catch (Exception exception)

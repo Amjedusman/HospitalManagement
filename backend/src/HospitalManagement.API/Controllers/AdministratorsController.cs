@@ -1,6 +1,8 @@
 using HospitalManagement.Application.Features.Administrators.DTO.Requests;
 using HospitalManagement.Application.Features.Administrators.DTO.Responses;
 using HospitalManagement.Application.Features.Administrators.Interfaces;
+using HospitalManagement.Application.Features.Scheduling.DTO.Responses;
+using HospitalManagement.Application.Features.Scheduling.Interfaces;
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
@@ -14,13 +16,22 @@ public sealed class AdministratorsController : ControllerBase
 {
     private readonly ICreateAdministratorService _createAdministratorService;
     private readonly IUserDirectoryService _userDirectory;
+    private readonly IClinicianFacilityService _clinicianFacilities;
 
     public AdministratorsController(
-        ICreateAdministratorService createAdministratorService, IUserDirectoryService userDirectory)
+        ICreateAdministratorService createAdministratorService, IUserDirectoryService userDirectory,
+        IClinicianFacilityService clinicianFacilities)
     {
         _createAdministratorService = createAdministratorService;
         _userDirectory = userDirectory;
+        _clinicianFacilities = clinicianFacilities;
     }
+
+    [Authorize(Roles = "Administrator")]
+    [HttpGet("facilities")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public Task<IReadOnlyList<FacilityOption>> ListFacilities(CancellationToken cancellationToken) =>
+        _clinicianFacilities.ListAsync(cancellationToken);
 
     [Authorize(Roles = "Administrator")]
     [HttpGet("users")]

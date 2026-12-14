@@ -1,12 +1,21 @@
 using System.Globalization;
 using HospitalManagement.Application.Features.Scheduling.DTO.Requests;
 using HospitalManagement.Domain.AppointmentRequests.Enums;
+using HospitalManagement.Domain.AppointmentRequests.ValueObjects;
 using HospitalManagement.Domain.Scheduling.Rooms.Enums;
 
 namespace HospitalManagement.Application.Features.AppointmentRequests;
 
 internal static class AppointmentProposalPolicy
 {
+    internal static VisitSchedulingRequirements ApplyPreferences(
+        VisitSchedulingRequirements requirements, AppointmentPreferences preferences) =>
+        requirements with
+        {
+            RequiredFacilityId = preferences.PreferredFacilityId,
+            DoctorDepartment = preferences.Department
+        };
+
     internal static bool TryReadLifetime(AppointmentProposalOptions options, out TimeSpan lifetime) =>
         TryReadMinutes(options.LifetimeMinutes, out lifetime);
 

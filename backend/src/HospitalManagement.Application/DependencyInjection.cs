@@ -40,6 +40,7 @@ public static class DependencyInjection
         services.AddScoped<IProcessTriageService, ProcessTriageService>();
         services.AddSchedulingProvisioning();
         services.AddScoped<ISchedulingService, SchedulingService>();
+        services.AddScoped<IClinicianFacilityService, ClinicianFacilityService>();
         services.AddScoped<ICreateDoctorService, CreateDoctorService>();
         services.AddScoped<ICreateNurseService, CreateNurseService>();
         services.AddScoped<ICreateAdministratorService, CreateAdministratorService>();

@@ -3,11 +3,13 @@ using HospitalManagement.Application.Abstractions.Persistence.Repositories;
 using HospitalManagement.Application.Features.AppointmentRequests.DTO.Requests;
 using HospitalManagement.Application.Features.AppointmentRequests.DTO.Responses;
 using HospitalManagement.Application.Features.AppointmentRequests.Interfaces;
+using HospitalManagement.Application.Features.Scheduling.Interfaces;
 using HospitalManagement.Application.Features.Triage;
 using HospitalManagement.Application.Features.Triage.Services;
 using HospitalManagement.Domain.AppointmentRequests.Aggregates;
 using HospitalManagement.Domain.AppointmentRequests.Enums;
 using HospitalManagement.Domain.AppointmentRequests.ValueObjects;
+using HospitalManagement.Domain.HealthcareProfessionals.Doctors.Aggregates;
 using HospitalManagement.Domain.UserAccounts.Enums;
 
 namespace HospitalManagement.Application.Features.AppointmentRequests.Services;
@@ -18,6 +20,7 @@ internal sealed class AppointmentRequestService(
     IAppointmentRequestRepository _appointmentRequestRepository,
     IPortalSettingsRepository _portalSettingsRepository,
     IAppointmentPreferenceRepository _appointmentPreferenceRepository,
+    IClinicianFacilityService facilities,
     IAppointmentClinicalCatalogueRepository catalogue,
     ITriageAssessmentRepository assessments,
     IAppointmentConfirmationRepository confirmations,
@@ -54,7 +57,18 @@ internal sealed class AppointmentRequestService(
         Guid accountId, Guid requestId, CancellationToken cancellationToken)
     {
         var (outcome, request) = await FindOwnedRequestAsync(accountId, requestId, cancellationToken);
-        return request is null ? new(outcome) : new(outcome, ToDetails(request));
+        if (request is null) return new(outcome);
+
+        var details = ToDetails(request);
+        var preferences = details.AppointmentPreferences;
+        var doctorName = preferences.PreferredDoctorId is { } doctorId
+            ? await _appointmentPreferenceRepository.FindDoctorNameAsync(doctorId, cancellationToken) : null;
+        var facilityName = preferences.PreferredFacilityId is { } facilityId
+            ? await _appointmentPreferenceRepository.FindFacilityNameAsync(facilityId, cancellationToken) : null;
+        return new(outcome, details with
+        {
+            AppointmentPreferences = preferences with { PreferredDoctorName = doctorName, PreferredFacilityName = facilityName }
+        });
     }
 
     public async Task<AppointmentRequestResult<AppointmentRequestStatusResponse>> GetStatusAsync(
@@ -106,7 +120,27 @@ internal sealed class AppointmentRequestService(
         var (outcome, _) = await ResolvePatientAsync(accountId, cancellationToken);
         if (outcome != AppointmentRequestOutcome.Success) return new(outcome);
 
-        return new(AppointmentRequestOutcome.Success, await _appointmentPreferenceRepository.GetOptionsAsync(cancellationToken));
+        return new(AppointmentRequestOutcome.Success, new(await facilities.ListAsync(cancellationToken)));
+    }
+
+    public async Task<AppointmentRequestResult<IReadOnlyList<AppointmentDoctorOption>>> GetDoctorOptionsAsync(
+        Guid accountId, Guid? facilityId, string? department, CancellationToken cancellationToken)
+    {
+        var (outcome, _) = await ResolvePatientAsync(accountId, cancellationToken);
+        if (outcome != AppointmentRequestOutcome.Success) return new(outcome);
+
+        var errors = new Dictionary<string, string[]>();
+        var name = department?.Trim();
+        if (string.IsNullOrEmpty(name) ||
+            name.Length > Doctor.DepartmentMaxLength)
+            errors["department"] = ["Select a department of 100 characters or fewer."];
+        if (facilityId is not { } id || id == Guid.Empty ||
+            !await _appointmentPreferenceRepository.IsProvisionedFacilityAsync(id, cancellationToken))
+            errors["facilityId"] = ["Select a facility with an operating policy."];
+        if (errors.Count > 0) return new(AppointmentRequestOutcome.Invalid, Errors: errors);
+
+        return new(AppointmentRequestOutcome.Success,
+            await _appointmentPreferenceRepository.FindDoctorsAsync(facilityId!.Value, name!, cancellationToken));
     }
 
     public async Task<AppointmentRequestResult<AppointmentCataloguePage>> SearchCatalogueAsync(
@@ -193,6 +227,23 @@ internal sealed class AppointmentRequestService(
             existing, entries);
         if (values is null) return new(AppointmentRequestOutcome.Invalid, Errors: validator.Errors);
 
+        var preferences = values.Preferences;
+        if (preferences.PreferredFacilityId is { } facilityId)
+        {
+            if (!await _appointmentPreferenceRepository.IsProvisionedFacilityAsync(facilityId, cancellationToken))
+                return new(AppointmentRequestOutcome.Invalid, Errors: new Dictionary<string, string[]>
+                {
+                    ["appointmentPreferences.preferredFacilityId"] = ["Select a facility with an operating policy."]
+                });
+
+            if (preferences.PreferredDoctorId is { } doctorId && preferences.Department is { } department &&
+                !await _appointmentPreferenceRepository.MatchesDoctorAsync(facilityId, department, doctorId, cancellationToken))
+                return new(AppointmentRequestOutcome.Invalid, Errors: new Dictionary<string, string[]>
+                {
+                    ["appointmentPreferences.preferredDoctorId"] = ["Select a doctor assigned to this facility and department."]
+                });
+        }
+
         var consent = (input.TriageConsentGranted, existing?.TriageConsent) switch
         {
             (true, { IsGranted: true } previousConsent) => previousConsent,
@@ -271,7 +322,7 @@ internal sealed class AppointmentRequestService(
             new(ToSelection(clinical.MedicalHistory), ToSelection(clinical.CurrentMedications),
                 new(allergy.Status?.ToString(), ToChoices(allergy.Selection), allergy.Selection.OtherText)),
             new(preferred.EarliestDate, preferred.LatestDate, preferred.PreferredTimeOfDay.ToString(),
-                preferred.PreferredDoctorId, preferred.PreferredFacilityId),
+                preferred.PreferredDoctorId, preferred.PreferredFacilityId, preferred.Department),
             request.TriageConsent.IsGranted);
     }
 

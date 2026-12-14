@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using HospitalManagement.Application.Features.Scheduling.DTO.Responses;
 
 namespace HospitalManagement.Application.Features.AppointmentRequests.DTO.Responses;
 
@@ -53,9 +54,9 @@ public sealed record AppointmentCataloguePage(IReadOnlyList<AppointmentCatalogue
 
 public sealed record AppointmentPreferencesResponse(
     DateOnly? EarliestDate, DateOnly? LatestDate, string PreferredTimeOfDay,
-    Guid? PreferredDoctorId, Guid? PreferredFacilityId);
+    Guid? PreferredDoctorId, Guid? PreferredFacilityId, string? Department = null,
+    string? PreferredDoctorName = null, string? PreferredFacilityName = null);
 
-public sealed record AppointmentPreferenceOption(Guid Id, string Name);
+public sealed record AppointmentRequestPreferenceOptions(IReadOnlyList<FacilityOption> Facilities);
 
-public sealed record AppointmentRequestPreferenceOptions(
-    IReadOnlyList<AppointmentPreferenceOption> Doctors, IReadOnlyList<AppointmentPreferenceOption> Facilities);
+public sealed record AppointmentDoctorOption(Guid Id, string FirstName, string LastName, string Department);

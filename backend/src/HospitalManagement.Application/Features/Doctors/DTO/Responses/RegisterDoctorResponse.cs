@@ -16,4 +16,5 @@ public sealed record RegisterDoctorResponse
     public string Department { get; init; } = string.Empty;
 
     public DateTimeOffset CreatedAt { get; init; }
+    public IReadOnlyList<Guid> FacilityIds { get; init; } = [];
 }

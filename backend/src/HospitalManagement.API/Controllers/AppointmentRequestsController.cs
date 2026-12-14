@@ -171,6 +171,16 @@ public sealed class AppointmentRequestsController(
         return ToActionResult(result);
     }
 
+    [HttpGet("options/doctors")]
+    public async Task<IActionResult> DoctorOptions(
+        [FromQuery] Guid? facilityId, [FromQuery] string? department, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccountId(out var accountId))
+            return Problem(statusCode: StatusCodes.Status401Unauthorized);
+
+        return ToActionResult(await service.GetDoctorOptionsAsync(accountId, facilityId, department, cancellationToken));
+    }
+
     [HttpGet("catalogues")]
     public async Task<IActionResult> Catalogues(
         [FromQuery] string? category, [FromQuery(Name = "q")] string? search, CancellationToken cancellationToken,

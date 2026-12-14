@@ -40,4 +40,4 @@ public sealed record AppointmentAllergyReportInput(string? Status, IReadOnlyList
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AppointmentPreferencesInput(
     string? EarliestDate, string? LatestDate, string? PreferredTimeOfDay,
-    string? PreferredDoctorId, string? PreferredFacilityId);
+    string? PreferredDoctorId, string? PreferredFacilityId, string? Department = null);

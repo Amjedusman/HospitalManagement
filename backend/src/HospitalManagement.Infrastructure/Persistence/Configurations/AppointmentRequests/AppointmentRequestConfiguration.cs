@@ -62,6 +62,8 @@ internal sealed class AppointmentRequestConfiguration : IEntityTypeConfiguration
                 .HasStringEnumConversion();
             preferences.Property(p => p.PreferredDoctorId).HasColumnName("Preferences_PreferredDoctorId");
             preferences.Property(p => p.PreferredFacilityId).HasColumnName("Preferences_PreferredFacilityId");
+            preferences.Property(p => p.Department).HasColumnName("Preferences_Department")
+                .HasMaxLength(HospitalManagement.Domain.HealthcareProfessionals.Doctors.Aggregates.Doctor.DepartmentMaxLength);
         });
 
         builder.OwnsOne(r => r.TriageConsent, consent =>

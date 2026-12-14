@@ -121,16 +121,17 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
              (hasRoom && appointment.RoomId == resources.RoomId)), cancellationToken);
     }
 
-    public async Task<IReadOnlyList<Guid>> FindFacilitiesForVisitAsync(
-        VisitType visitType, CancellationToken cancellationToken) =>
-        await db.Set<FacilityVisitTypeRow>().Where(row => row.VisitType == visitType)
-            .OrderBy(row => row.FacilityId).Select(row => row.FacilityId).ToListAsync(cancellationToken);
+    public async Task<IReadOnlyList<FacilityOption>> ListProvisionedFacilitiesAsync(CancellationToken cancellationToken) =>
+        await db.Facilities.AsNoTracking().Where(facility => facility.TimeZoneId != null)
+            .OrderBy(facility => facility.Name).ThenBy(facility => facility.Id)
+            .Select(facility => new FacilityOption(facility.Id, facility.Name)).ToListAsync(cancellationToken);
 
     public async Task<FacilitySchedulingResources> FindFacilityResourcesAsync(
-        Guid facilityId, bool needsNurse, bool needsRoom, CancellationToken cancellationToken)
+        Guid facilityId, bool needsNurse, bool needsRoom, CancellationToken cancellationToken,
+        string? doctorDepartment = null)
     {
-        var doctors = await db.Set<DoctorFacilityAssignment>().Where(row => row.FacilityId == facilityId)
-            .OrderBy(row => row.DoctorId).Select(row => row.DoctorId).ToListAsync(cancellationToken);
+        var doctors = await AssignedDoctors(facilityId, doctorDepartment)
+            .OrderBy(doctor => doctor.Id).Select(doctor => doctor.Id).ToListAsync(cancellationToken);
         List<Guid> nurses = needsNurse
             ? await db.Set<NurseFacilityAssignment>().Where(row => row.FacilityId == facilityId)
                 .OrderBy(row => row.NurseId).Select(row => row.NurseId).ToListAsync(cancellationToken)
@@ -140,6 +141,16 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
                 .OrderBy(row => row.Id).Select(row => row.Id).ToListAsync(cancellationToken)
             : [];
         return new(doctors, nurses, rooms);
+    }
+
+    private IQueryable<Doctor> AssignedDoctors(Guid facilityId, string? department)
+    {
+        var normalized = department?.ToUpperInvariant();
+        return from assignment in db.Set<DoctorFacilityAssignment>()
+               join doctor in db.Doctors.AsNoTracking() on assignment.DoctorId equals doctor.Id
+               where assignment.FacilityId == facilityId &&
+                     (normalized == null || doctor.Department.Trim().ToUpper() == normalized)
+               select doctor;
     }
 
     public async Task<IReadOnlyList<OccupiedSchedulingInterval>> ReadOccupiedIntervalsAsync(

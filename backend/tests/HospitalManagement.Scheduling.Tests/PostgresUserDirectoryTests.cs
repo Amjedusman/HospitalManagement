@@ -7,6 +7,7 @@ using HospitalManagement.Application.Features.Nurses.Interfaces;
 using HospitalManagement.Application.Features.Patients.Interfaces;
 using HospitalManagement.Application.Features.StaffMembers.Interfaces;
 using HospitalManagement.Domain.HealthcareProfessionals.Doctors.Aggregates;
+using HospitalManagement.Domain.Scheduling.Facilities.Entities;
 using HospitalManagement.Domain.UserAccounts.Aggregates;
 using HospitalManagement.Domain.UserAccounts.Enums;
 using HospitalManagement.Infrastructure;
@@ -24,6 +25,7 @@ public sealed class PostgresUserDirectoryTests
     public async Task RegisteredAccountsAreProjectedWithRoleSpecificFieldsAndGlobalCounts()
     {
         await using var provider = Services();
+        var facilities = await PostgresDoctorRegistrationTests.SeedRegistrationFacilitiesAsync(provider);
         await using var scope = provider.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var prefix = $"Directory_%{Guid.NewGuid():N}";
@@ -37,12 +39,12 @@ public sealed class PostgresUserDirectoryTests
         var doctor = await services.GetRequiredService<ICreateDoctorService>().RegisterAsync(new()
         {
             Account = new() { Email = Email("doctor"), Password = password },
-            Doctor = new() { FirstName = prefix, LastName = "Doctor", Department = "Cardiology" }
+            Doctor = new() { FirstName = prefix, LastName = "Doctor", Department = "Cardiology", FacilityIds = facilities }
         });
         var nurse = await services.GetRequiredService<ICreateNurseService>().RegisterAsync(new()
         {
             Account = new() { Email = Email("nurse"), Password = password },
-            Nurse = new() { FirstName = prefix, LastName = "Nurse" }
+            Nurse = new() { FirstName = prefix, LastName = "Nurse", FacilityIds = facilities }
         });
         var staff = await services.GetRequiredService<ICreateStaffMemberService>().RegisterAsync(new()
         {
@@ -55,6 +57,10 @@ public sealed class PostgresUserDirectoryTests
             Administrator = new() { FirstName = prefix, LastName = "Admin" }
         });
         var db = services.GetRequiredService<HospitalManagementDbContext>();
+        var nurseAssignments = await db.Set<NurseFacilityAssignment>().Where(item => item.NurseId == nurse.NurseId)
+            .Select(item => item.FacilityId).ToListAsync();
+        Assert.Equal(facilities.Order(), nurseAssignments.Order());
+        Assert.False(await db.Availability.AnyAsync(item => item.ResourceId == nurse.NurseId));
         var duplicate = new Doctor(doctor.UserAccountId, prefix, "Doctor alternate", "Radiology");
         db.Doctors.Add(duplicate);
         db.UserAccounts.Add(new UserAccount(new(Email("orphan")), new("not-a-login-hash"), UserRole.Doctor));

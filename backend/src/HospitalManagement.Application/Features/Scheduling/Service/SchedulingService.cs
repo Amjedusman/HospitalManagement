@@ -107,7 +107,7 @@ internal sealed class SchedulingService(
             return new(SchedulingFailure.ConfigurationUnavailable, "Facility");
         }
 
-        if (!policy.SupportedVisitTypes.Contains(requirements.VisitType))
+        if (requirements.DoctorDepartment is not null && resources.FacilityId != requirements.RequiredFacilityId)
         {
             return new(SchedulingFailure.UnsuitableResource, "Facility");
         }
@@ -118,7 +118,9 @@ internal sealed class SchedulingService(
         }
 
         var doctor = await repository.FindDoctorAsync(resources.DoctorId, cancellationToken);
-        if (doctor is null || (requirements.DoctorSpecialty is { } doctorSpecialty &&
+        if (doctor is null || (requirements.DoctorDepartment is { } department &&
+            !string.Equals(doctor.Department.Trim(), department, StringComparison.OrdinalIgnoreCase)) ||
+            (requirements.DoctorSpecialty is { } doctorSpecialty &&
             !DoctorSuitabilityRule.IsSuitableFor(doctor, doctorSpecialty)))
         {
             return new(SchedulingFailure.UnsuitableResource, "Doctor");
