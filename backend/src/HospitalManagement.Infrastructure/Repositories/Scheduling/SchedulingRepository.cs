@@ -4,7 +4,6 @@ using System.Text;
 using HospitalManagement.Application.Abstractions.Persistence.Repositories;
 using HospitalManagement.Application.Features.Scheduling.DTO.Requests;
 using HospitalManagement.Application.Features.Scheduling.DTO.Responses;
-using HospitalManagement.Domain.AppointmentRequests.Enums;
 using HospitalManagement.Domain.Appointments.Aggregates;
 using HospitalManagement.Domain.Appointments.Enums;
 using HospitalManagement.Domain.Appointments.ValueObjects;
@@ -14,10 +13,8 @@ using HospitalManagement.Domain.Scheduling.Availability.Aggregates;
 using HospitalManagement.Domain.Scheduling.Availability.Enums;
 using HospitalManagement.Domain.Scheduling.Facilities.Aggregates;
 using HospitalManagement.Domain.Scheduling.Facilities.Entities;
-using HospitalManagement.Domain.Scheduling.Facilities.ValueObjects;
 using HospitalManagement.Domain.Scheduling.Rooms.Aggregates;
 using HospitalManagement.Infrastructure.Persistence.Context;
-using HospitalManagement.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace HospitalManagement.Infrastructure.Repositories.Scheduling;
@@ -52,6 +49,57 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
 
     public void StageAppointment(Appointment appointment) => db.StageSchedulingAppointment(appointment);
 
+    public Task<bool> FacilityExistsAsync(Guid facilityId, CancellationToken cancellationToken) =>
+        db.Facilities.AnyAsync(facility => facility.Id == facilityId, cancellationToken);
+
+    public async Task AcquireProposalLocksAsync(Guid facilityId, IReadOnlyList<SchedulingResources> resources,
+        CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Proposal locking requires an active transaction.");
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""SELECT "Id" FROM "Facilities" WHERE "Id" = {facilityId} FOR SHARE""", cancellationToken);
+        var keys = new List<(int First, int Second)>();
+        foreach (var resource in resources)
+        {
+            keys.Add(LockKey("patient", resource.PatientId));
+            keys.Add(LockKey("doctor", resource.DoctorId));
+            if (resource.NurseId is { } nurseId) keys.Add(LockKey("nurse", nurseId));
+            if (resource.RoomId is { } roomId) keys.Add(LockKey("room", roomId));
+        }
+
+        await AcquireResourceLocksAsync(keys, cancellationToken);
+    }
+
+    public async Task BookAvailabilityAsync(IReadOnlyList<Guid> availabilityIds, Guid appointmentId,
+        CancellationToken cancellationToken)
+    {
+        var ids = availabilityIds.ToArray();
+        var periods = await db.Availability.Where(row => ids.Contains(row.Id)).ToListAsync(cancellationToken);
+        if (periods.Count != ids.Length)
+            throw new InvalidOperationException("Validated availability was not found.");
+
+        foreach (var period in periods) period.Book(appointmentId);
+        db.BindBookedAvailability(periods, appointmentId);
+    }
+
+    public async Task<IReadOnlyList<FacilityDoctor>> ListFacilityDoctorsAsync(Guid facilityId, CancellationToken cancellationToken) =>
+        await AssignedDoctors(facilityId, null).OrderBy(row => row.LastName).ThenBy(row => row.FirstName).ThenBy(row => row.Id)
+            .Select(row => new FacilityDoctor(row.Id, row.FirstName, row.LastName, row.Department)).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<FacilityNurse>> ListFacilityNursesAsync(Guid facilityId, CancellationToken cancellationToken) =>
+        await (from assignment in db.Set<NurseFacilityAssignment>()
+               join nurse in db.Nurses on assignment.NurseId equals nurse.Id
+               where assignment.FacilityId == facilityId
+               orderby nurse.LastName, nurse.FirstName, nurse.Id
+               select new FacilityNurse(nurse.Id, nurse.FirstName, nurse.LastName)).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<FacilityRoom>> ListFacilityRoomsAsync(Guid facilityId, CancellationToken cancellationToken) =>
+        await db.Rooms.Where(room => room.FacilityId == facilityId).OrderBy(room => room.Name).ThenBy(room => room.Id)
+            .Select(room => new FacilityRoom(room.Id, room.Name, room.RoomType, room.Capacity, room.IsActive))
+            .ToListAsync(cancellationToken);
+
     public Task<bool> PatientExistsAsync(Guid patientId, CancellationToken cancellationToken) =>
         db.Patients.AnyAsync(patient => patient.Id == patientId, cancellationToken);
 
@@ -72,25 +120,6 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
         db.Set<NurseFacilityAssignment>().AnyAsync(
             item => item.FacilityId == facilityId && item.NurseId == nurseId, cancellationToken);
 
-    public async Task<FacilityOperatingSchedule?> ReadFacilityScheduleAsync(
-        Guid facilityId, DateOnly firstDate, DateOnly lastDate, CancellationToken cancellationToken)
-    {
-        var zone = await db.Facilities.Where(item => item.Id == facilityId)
-            .Select(item => item.TimeZoneId).SingleOrDefaultAsync(cancellationToken);
-        if (zone is null)
-        {
-            return null;
-        }
-
-        var weekly = await db.Set<FacilityWeeklyHoursRow>().AsNoTracking()
-            .Where(row => row.FacilityId == facilityId).ToListAsync(cancellationToken);
-        var types = await db.Set<FacilityVisitTypeRow>().Where(row => row.FacilityId == facilityId)
-            .Select(row => row.VisitType).ToListAsync(cancellationToken);
-        var overrides = await ReadOverridesAsync(facilityId, firstDate, lastDate, cancellationToken);
-        return new FacilityOperatingSchedule(zone,
-            weekly.Select(row => (row.Day, new LocalOperatingInterval(row.StartMinute, row.EndMinute))), types, overrides);
-    }
-
     public async Task<IReadOnlyList<Availability>> ReadAvailabilityAsync(
         Guid facilityId, AvailabilityResourceType resourceType, Guid resourceId,
         AppointmentSchedule interval, CancellationToken cancellationToken)
@@ -99,7 +128,7 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
         var end = interval.End.ToUniversalTime();
         return await db.Availability.AsNoTracking().Where(row => row.ResourceType == resourceType && row.ResourceId == resourceId &&
                 row.Start < end && start < row.End &&
-                (resourceType == AvailabilityResourceType.Room || row.FacilityId == facilityId ||
+                ((resourceType == AvailabilityResourceType.Room && row.FacilityId == null) || row.FacilityId == facilityId ||
                  row.Status == AvailabilityStatus.Booked ||
                  (row.Status == AvailabilityStatus.Blocked && row.FacilityId == null)))
             .OrderBy(row => row.Start).ThenBy(row => row.Id).ToListAsync(cancellationToken);
@@ -121,10 +150,10 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
              (hasRoom && appointment.RoomId == resources.RoomId)), cancellationToken);
     }
 
-    public async Task<IReadOnlyList<FacilityOption>> ListProvisionedFacilitiesAsync(CancellationToken cancellationToken) =>
-        await db.Facilities.AsNoTracking().Where(facility => facility.TimeZoneId != null)
+    public async Task<IReadOnlyList<FacilityOption>> ListFacilitiesAsync(CancellationToken cancellationToken) =>
+        await db.Facilities.AsNoTracking()
             .OrderBy(facility => facility.Name).ThenBy(facility => facility.Id)
-            .Select(facility => new FacilityOption(facility.Id, facility.Name)).ToListAsync(cancellationToken);
+            .Select(facility => new FacilityOption(facility.Id, facility.Name, facility.Address.City, facility.Address.Country)).ToListAsync(cancellationToken);
 
     public async Task<FacilitySchedulingResources> FindFacilityResourcesAsync(
         Guid facilityId, bool needsNurse, bool needsRoom, CancellationToken cancellationToken,
@@ -189,30 +218,6 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
     public Task<Facility?> FindFacilityForProvisioningAsync(Guid facilityId, CancellationToken cancellationToken) =>
         db.Facilities.SingleOrDefaultAsync(facility => facility.Id == facilityId, cancellationToken);
 
-    public async Task<FacilityOperatingHoursOverride?> ReadOverrideAsync(
-        Guid facilityId, DateOnly date, CancellationToken cancellationToken) =>
-        (await ReadOverridesAsync(facilityId, date, date, cancellationToken)).SingleOrDefault();
-
-    public async Task<IReadOnlyList<AppointmentSchedule>> ReadActiveFacilityAppointmentsAsync(
-        Guid facilityId, DateTimeOffset now, CancellationToken cancellationToken) =>
-        await ActiveAppointments().Where(item => item.FacilityId == facilityId && item.Schedule.End > now)
-            .Select(item => item.Schedule).ToListAsync(cancellationToken);
-
-    public void AddWeeklyPolicy(Facility facility, FacilityOperatingSchedule policy)
-    {
-        facility.ConfigureOperatingSchedule(policy);
-        db.AddRange(policy.WeeklyHours.Select(entry =>
-            new FacilityWeeklyHoursRow(facility.Id, entry.Day, entry.Interval.StartMinute, entry.Interval.EndMinute)));
-        db.AddRange(policy.SupportedVisitTypes.Select(type => new FacilityVisitTypeRow(facility.Id, type)));
-    }
-
-    public void AddOverride(Guid facilityId, FacilityOperatingHoursOverride dateOverride)
-    {
-        db.Add(new FacilityOverrideRow(facilityId, dateOverride.Date));
-        db.AddRange(dateOverride.Intervals.Select(interval =>
-            new FacilityOverrideHoursRow(facilityId, dateOverride.Date, interval.StartMinute, interval.EndMinute)));
-    }
-
     public void AddDoctorAssignment(DoctorFacilityAssignment assignment) => db.Add(assignment);
     public void AddNurseAssignment(NurseFacilityAssignment assignment) => db.Add(assignment);
     public void AddAvailability(Availability availability) => db.Add(availability);
@@ -225,25 +230,6 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
         var start = interval.Start.ToUniversalTime();
         var end = interval.End.ToUniversalTime();
         return ActiveAppointments().Where(item => item.Schedule.Start < end && start < item.Schedule.End);
-    }
-
-    private async Task<IReadOnlyList<FacilityOperatingHoursOverride>> ReadOverridesAsync(
-        Guid facilityId, DateOnly firstDate, DateOnly lastDate, CancellationToken cancellationToken)
-    {
-        var dates = await db.Set<FacilityOverrideRow>()
-            .Where(row => row.FacilityId == facilityId && row.Date >= firstDate && row.Date <= lastDate)
-            .Select(row => row.Date).ToListAsync(cancellationToken);
-        if (dates.Count == 0)
-        {
-            return [];
-        }
-
-        var hours = await db.Set<FacilityOverrideHoursRow>().AsNoTracking()
-            .Where(row => row.FacilityId == facilityId && row.Date >= firstDate && row.Date <= lastDate)
-            .ToListAsync(cancellationToken);
-        var byDate = hours.ToLookup(row => row.Date);
-        return dates.Select(date => new FacilityOperatingHoursOverride(date,
-            byDate[date].Select(row => new LocalOperatingInterval(row.StartMinute, row.EndMinute)))).ToArray();
     }
 
     private static (int First, int Second) LockKey(string type, Guid id)

@@ -28,7 +28,6 @@ using HospitalManagement.Infrastructure.ExternalServices.Triage;
 using HospitalManagement.Application.Features.Triage.Interfaces;
 using HospitalManagement.Application.Features.Scheduling.Interfaces;
 using HospitalManagement.Infrastructure.Repositories.Scheduling;
-using HospitalManagement.Infrastructure.Scheduling;
 
 namespace HospitalManagement.Infrastructure;
 
@@ -59,7 +58,6 @@ public static class DependencyInjection
         services.AddScoped<IAppointmentConfirmationRepository, AppointmentConfirmationRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<ISchedulingRepository, SchedulingRepository>();
-        services.AddSingleton<IFacilityTimeZone, TzdbFacilityTimeZone>();
         services.AddScoped<ITriageAssessmentRepository, TriageAssessmentRepository>();
         services.Configure<PythonInferenceOptions>(configuration.GetSection("PythonService"));
         services.AddHttpClient<IClinicalInferenceClient, PythonInferenceClient>(client =>

@@ -10,6 +10,9 @@ using HospitalManagement.Domain.Appointments.Enums;
 using HospitalManagement.Domain.Notifications.Aggregates;
 using HospitalManagement.Domain.Notifications.Enums;
 using HospitalManagement.Domain.UserAccounts.Enums;
+using HospitalManagement.Domain.Triage.Enums;
+using HospitalManagement.Application.Features.Triage.Services;
+using HospitalManagement.Application.Features.Scheduling.DTO.Requests;
 
 namespace HospitalManagement.Application.Features.AppointmentRequests.Services;
 
@@ -17,10 +20,17 @@ internal sealed class AppointmentProposalResponseService(
     IAuthRepository accounts, IPatientProfileRepository patients, IAppointmentRequestRepository requests,
     IAppointmentConfirmationRepository appointments, INotificationRepository notifications,
     ISchedulingService scheduling, IUnitOfWork unitOfWork, AppointmentProposalOptions options,
-    TimeProvider clock) : IAppointmentProposalResponseService
+    TimeProvider clock, ITriageAssessmentRepository assessments, ProposalArbitration arbitration) : IAppointmentProposalResponseService
 {
-    public Task<ProposalResponseResult> AcceptAsync(Guid accountId, Guid requestId, CancellationToken cancellationToken) =>
-        RespondAsync(accountId, requestId, Action.Accept, null, cancellationToken);
+    public async Task<ProposalResponseResult> AcceptAsync(Guid accountId, Guid requestId, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var result = await RespondAsync(accountId, requestId, Action.Accept, null, cancellationToken);
+            if (result.Outcome != ProposalResponseOutcome.Contended) return result;
+        }
+        return new(ProposalResponseOutcome.SlotUnavailable);
+    }
 
     public Task<ProposalResponseResult> RejectAsync(Guid accountId, Guid requestId, string? reason, CancellationToken cancellationToken) =>
         RespondAsync(accountId, requestId, Action.Reject, reason?.Trim(), cancellationToken);
@@ -72,6 +82,7 @@ internal sealed class AppointmentProposalResponseService(
             {
                 if (!request.CanRequestAnotherSlot()) return new(ProposalResponseOutcome.NotActionable);
                 if (request.AnotherSlotRequestedAt.HasValue) return Success(request);
+                await arbitration.LockOfferAsync(request, cancellationToken);
                 request.RequestAnotherSlot(ProposalCandidateSearch.FloorToMicrosecond(now));
             }
             else
@@ -89,12 +100,18 @@ internal sealed class AppointmentProposalResponseService(
                 if (proposal.IsExpired(now)) return new(ProposalResponseOutcome.Expired);
                 if (action == Action.Reject)
                 {
+                    await arbitration.LockOfferAsync(request, cancellationToken);
+                    now = clock.GetUtcNow();
+                    if (proposal.IsExpired(now)) return new(ProposalResponseOutcome.Expired);
                     request.RejectProposal(reason!, now);
                 }
                 else
                 {
-                    if (request.VisitDetails.VisitType is not { } visitType ||
-                        !AppointmentProposalPolicy.TryReadRequirements(options, visitType, out var requirements, out var duration) ||
+                    var assessment = await assessments.FindAsync(request.Id, false, cancellationToken);
+                    if (AppointmentProposalPolicy.SavedSchedulingBand(PatientTriageStatus.LatestEntry(assessment),
+                            request.LatestTriageDecision) is not { } band || band == UrgencyBand.Emergency ||
+                        request.VisitDetails.VisitType is not { } visitType ||
+                        !AppointmentProposalPolicy.TryReadRequirements(options, visitType, out var requirements, out var duration, band) ||
                         proposal.End - proposal.Start != duration)
                         return new(ProposalResponseOutcome.SlotUnavailable);
 
@@ -106,6 +123,10 @@ internal sealed class AppointmentProposalResponseService(
                     appointment = new Appointment(patient.Id, proposal.DoctorId, proposal.FacilityId, proposal.RoomId,
                         new(proposal.Start, proposal.End), storedReason, request.Id, proposal.NurseId);
                     var constraints = AppointmentProposalPolicy.ApplyPreferences(requirements, request.AppointmentPreferences);
+                    var candidate = new SchedulingCandidate(SchedulingResources.From(appointment), appointment.Schedule, constraints);
+                    var priority = await arbitration.LockAndCheckAsync(candidate, band, cancellationToken);
+                    if (priority == ProposalPriorityResult.LockSetChanged) return new(ProposalResponseOutcome.Contended);
+                    if (priority == ProposalPriorityResult.HigherPriority) return new(ProposalResponseOutcome.SlotUnavailable);
                     var validated = await scheduling.ValidateAndStageAsync(appointment, constraints, cancellationToken);
                     if (!validated.IsSchedulable) return new(ProposalResponseOutcome.SlotUnavailable);
 

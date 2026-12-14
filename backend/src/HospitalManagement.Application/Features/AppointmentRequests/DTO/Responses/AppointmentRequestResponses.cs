@@ -12,7 +12,9 @@ public sealed record AppointmentRequestStatusResponse(
     string? UrgencyBand = null, string? PatientStage = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? AnotherSlotRequestedAt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PatientProposalSummary? Proposal = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ConfirmedAppointmentSummary? Appointment = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ConfirmedAppointmentSummary? Appointment = null,
+    bool ProposalPending = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProposalDiagnostic = null);
 
 public sealed record AppointmentRequestDetails(
     Guid RequestId, string Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, DateTimeOffset? SubmittedAt,

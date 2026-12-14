@@ -3,6 +3,8 @@ using HospitalManagement.Application.Features.Scheduling.DTO.Requests;
 using HospitalManagement.Domain.Appointments.Aggregates;
 using HospitalManagement.Domain.Appointments.Enums;
 using HospitalManagement.Domain.Appointments.ValueObjects;
+using HospitalManagement.Domain.Scheduling.Availability.Aggregates;
+using HospitalManagement.Domain.Scheduling.Availability.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -58,12 +60,24 @@ public sealed partial class HospitalManagementDbContext
         Appointments.Add(appointment);
     }
 
+    internal void BindBookedAvailability(IReadOnlyList<Availability> rows, Guid appointmentId)
+    {
+        var write = RequireSchedulingTransaction();
+        if (write.Appointment?.Id != appointmentId || write.BookedAvailability.Count != 0 ||
+            rows.Any(row => row.Status != AvailabilityStatus.Booked || row.BookedAppointmentId != appointmentId))
+            throw new InvalidOperationException("Availability booking must belong to the staged appointment.");
+
+        write.BookedAvailability = rows.Select(row => new GuardedAvailability(
+            row, row.ResourceType, row.ResourceId, row.FacilityId, row.Start, row.End)).ToArray();
+    }
+
     internal void ValidateSchedulingCommit()
     {
         var write = RequireSchedulingTransaction();
         ValidateStagedAppointment(write);
         if (!write.AppointmentSaved || write.Appointment is null ||
-            Entry(write.Appointment).State != EntityState.Unchanged || ChangeTracker.HasChanges())
+            Entry(write.Appointment).State != EntityState.Unchanged || ChangeTracker.HasChanges() ||
+            write.BookedAvailability.Any(row => Entry(row.Entity).State != EntityState.Unchanged))
         {
             throw new InvalidOperationException("Save the validated appointment and related changes before committing.");
         }
@@ -171,6 +185,13 @@ public sealed partial class HospitalManagementDbContext
 
     private void ValidateStagedAppointment(GuardedSchedulingWrite write)
     {
+        if (write.BookedAvailability.Any(row =>
+            Entry(row.Entity).State is EntityState.Detached or EntityState.Deleted ||
+            row.Entity.ResourceType != row.Type || row.Entity.ResourceId != row.ResourceId ||
+            row.Entity.FacilityId != row.FacilityId || row.Entity.Start != row.Start || row.Entity.End != row.End ||
+            row.Entity.Status != AvailabilityStatus.Booked || row.Entity.BookedAppointmentId != write.Appointment?.Id))
+            throw new InvalidOperationException("Protected availability changed after scheduling validation.");
+
         if (write.Appointment is { } appointment &&
             (SchedulingResources.From(appointment) != write.Resources || appointment.Schedule != write.Schedule ||
              appointment.Status is not (AppointmentStatus.Scheduled or AppointmentStatus.Confirmed) ||
@@ -180,8 +201,12 @@ public sealed partial class HospitalManagementDbContext
         }
     }
 
+    private sealed record GuardedAvailability(Availability Entity, AvailabilityResourceType Type, Guid ResourceId,
+        Guid? FacilityId, DateTimeOffset Start, DateTimeOffset End);
+
     private sealed class GuardedSchedulingWrite(Guid transactionId, SchedulingResources resources, AppointmentSchedule schedule)
     {
+        public IReadOnlyList<GuardedAvailability> BookedAvailability { get; set; } = [];
         public Guid TransactionId { get; } = transactionId;
         public SchedulingResources Resources { get; } = resources;
         public bool LocksAcquired { get; set; }

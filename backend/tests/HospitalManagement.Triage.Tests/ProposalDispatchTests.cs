@@ -27,7 +27,7 @@ public sealed class ProposalDispatchTests
         Assert.Equal("Triaged", first!.Status);
         Assert.Equal("ProposalSent", retry.Status);
         Assert.Equal(2, state.TriageScopesDisposed);
-        Assert.Equal(2, state.ProposalScopesDisposed);
+        Assert.Equal(5, state.ProposalScopesDisposed);
         Assert.Equal(new[] { true, true }, state.TriageWasDisposedBeforeProposal);
         Assert.All(state.Calls, call => Assert.Equal((account, request), call));
     }
@@ -75,12 +75,18 @@ public sealed class ProposalDispatchTests
 
     private sealed class ProposalStub(DispatchState state) : IAppointmentProposalService, IDisposable
     {
+        public Task BeginAttemptAsync(Guid accountId, Guid requestId, Guid attemptId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public Task<bool> EndInterruptedAttemptAsync(Guid accountId, Guid requestId, Guid attemptId, CancellationToken cancellationToken) =>
+            Task.FromResult(false);
+
         public Task<AppointmentProposalGenerationResult> GenerateAsync(
-            Guid accountId, Guid requestId, CancellationToken cancellationToken)
+            Guid accountId, Guid requestId, CancellationToken cancellationToken, Guid? attemptId = null)
         {
             state.Calls.Add((accountId, requestId));
-            state.TriageWasDisposedBeforeProposal.Add(state.TriageScopesDisposed == state.ProposalScopesDisposed + 1);
-            if (state.ProposalScopesDisposed == 0)
+            state.TriageWasDisposedBeforeProposal.Add(state.TriageScopesDisposed > state.TriageWasDisposedBeforeProposal.Count);
+            if (state.TriageWasDisposedBeforeProposal.Count == 1)
             {
                 throw new InvalidOperationException("Fixture failure");
             }

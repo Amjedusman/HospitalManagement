@@ -15,7 +15,8 @@ namespace HospitalManagement.API.Controllers;
 [Route("api/appointment-requests")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AppointmentRequestsController(
-    IAppointmentRequestService service, TriageDispatch triage, IAppointmentProposalResponseService proposals) : ControllerBase
+    IAppointmentRequestService service, TriageDispatch triage, IAppointmentProposalResponseService proposals,
+    IWebHostEnvironment? environment = null) : ControllerBase
 {
     [HttpPost("{requestId:guid}/proposal/accept")]
     public async Task<IActionResult> AcceptProposal(Guid requestId, CancellationToken cancellationToken) =>
@@ -156,6 +157,8 @@ public sealed class AppointmentRequestsController(
         }
 
         var result = await service.GetStatusAsync(accountId, requestId, cancellationToken);
+        if (environment?.IsDevelopment() != true && result.Value is { } status)
+            result = result with { Value = status with { ProposalDiagnostic = null } };
         return ToActionResult(result);
     }
 

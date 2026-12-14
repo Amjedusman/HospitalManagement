@@ -19,7 +19,6 @@ internal sealed class SchedulingService(
     ISchedulingRepository repository,
     IPortalSettingsRepository portalSettings,
     AppointmentRequestOptions options,
-    IFacilityTimeZone timeZone,
     TimeProvider clock) : ISchedulingService
 {
     public async Task<IReadOnlyList<Availability>> LookupAsync(
@@ -51,10 +50,13 @@ internal sealed class SchedulingService(
 
         var candidate = new SchedulingCandidate(SchedulingResources.From(appointment), appointment.Schedule, requirements);
         await repository.AcquireReservationLocksAsync(candidate.Resources, candidate.Schedule, cancellationToken);
-        var validation = await ValidateAsync(candidate, cancellationToken);
+        var booked = new List<Guid>();
+        var validation = await ValidateCoreAsync(candidate, clock.GetUtcNow(), booked, cancellationToken);
         if (validation.IsSchedulable)
         {
             repository.StageAppointment(appointment);
+            if (booked.Count != 0)
+                await repository.BookAvailabilityAsync(booked, appointment.Id, cancellationToken);
         }
 
         return validation;
@@ -64,8 +66,12 @@ internal sealed class SchedulingService(
         SchedulingCandidate candidate, CancellationToken cancellationToken) =>
         ValidateAsync(candidate, clock.GetUtcNow(), cancellationToken);
 
-    public async Task<SchedulingValidationResult> ValidateAsync(
-        SchedulingCandidate candidate, DateTimeOffset evaluatedAt, CancellationToken cancellationToken)
+    public Task<SchedulingValidationResult> ValidateAsync(
+        SchedulingCandidate candidate, DateTimeOffset evaluatedAt, CancellationToken cancellationToken) =>
+        ValidateCoreAsync(candidate, evaluatedAt, null, cancellationToken);
+
+    private async Task<SchedulingValidationResult> ValidateCoreAsync(
+        SchedulingCandidate candidate, DateTimeOffset evaluatedAt, List<Guid>? booked, CancellationToken cancellationToken)
     {
         var (resources, interval, requirements) = candidate;
         if (resources.PatientId == Guid.Empty || resources.FacilityId == Guid.Empty || resources.DoctorId == Guid.Empty ||
@@ -100,21 +106,12 @@ internal sealed class SchedulingService(
             return new(SchedulingFailure.PatientNotFound, "Patient");
         }
 
-        var (first, last) = FacilityDates(interval);
-        var policy = await repository.ReadFacilityScheduleAsync(resources.FacilityId, first, last, cancellationToken);
-        if (policy is null || timeZone.FindCanonicalId(policy.TimeZoneId) is null)
-        {
-            return new(SchedulingFailure.ConfigurationUnavailable, "Facility");
-        }
+        if (!await repository.FacilityExistsAsync(resources.FacilityId, cancellationToken))
+            return new(SchedulingFailure.UnsuitableResource, "Facility");
 
         if (requirements.DoctorDepartment is not null && resources.FacilityId != requirements.RequiredFacilityId)
         {
             return new(SchedulingFailure.UnsuitableResource, "Facility");
-        }
-
-        if (!timeZone.IsOpen(policy, interval))
-        {
-            return new(SchedulingFailure.FacilityClosed, "Facility");
         }
 
         var doctor = await repository.FindDoctorAsync(resources.DoctorId, cancellationToken);
@@ -176,6 +173,7 @@ internal sealed class SchedulingService(
             (AvailabilityResourceType.Room, resources.RoomId)
         };
 
+        var protectedInterval = candidate.ProtectedSchedule;
         foreach (var (type, id) in selected)
         {
             if (id is not { } resourceId)
@@ -184,10 +182,22 @@ internal sealed class SchedulingService(
             }
 
             var periods = await repository.ReadAvailabilityAsync(
-                resources.FacilityId, type, resourceId, interval, cancellationToken);
+                resources.FacilityId, type, resourceId, protectedInterval, cancellationToken);
             if (periods.Any(period => period.Status != AvailabilityStatus.Available))
             {
                 return new(SchedulingFailure.ReservationConflict, type.ToString());
+            }
+
+            if (requirements.RequiresExactSlots)
+            {
+                for (var start = protectedInterval.Start; start < protectedInterval.End; start = start.AddMinutes(30))
+                {
+                    var end = start.AddMinutes(30);
+                    var match = periods.FirstOrDefault(period => period.Start == start && period.End == end);
+                    if (match is null) return new(SchedulingFailure.IncompleteAvailability, type.ToString());
+                    booked?.Add(match.Id);
+                }
+                continue;
             }
 
             if (!SchedulingConflictPolicy.Covers(periods.Select(period => (period.Start, period.End)),
@@ -197,16 +207,9 @@ internal sealed class SchedulingService(
             }
         }
 
-        return await repository.HasAppointmentConflictAsync(resources, interval, cancellationToken)
+        return await repository.HasAppointmentConflictAsync(resources, protectedInterval, cancellationToken)
             ? new(SchedulingFailure.ReservationConflict)
             : new();
     }
 
-    internal static (DateOnly First, DateOnly Last) FacilityDates(AppointmentSchedule interval)
-    {
-        var first = DateOnly.FromDateTime(interval.Start.UtcDateTime);
-        var last = DateOnly.FromDateTime(interval.End.UtcDateTime);
-        return (first == DateOnly.MinValue ? first : first.AddDays(-1),
-            last == DateOnly.MaxValue ? last : last.AddDays(1));
-    }
 }

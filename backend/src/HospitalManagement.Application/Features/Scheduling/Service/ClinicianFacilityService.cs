@@ -9,7 +9,7 @@ namespace HospitalManagement.Application.Features.Scheduling.Services;
 internal sealed class ClinicianFacilityService(ISchedulingRepository repository) : IClinicianFacilityService
 {
     public Task<IReadOnlyList<FacilityOption>> ListAsync(CancellationToken cancellationToken) =>
-        repository.ListProvisionedFacilitiesAsync(cancellationToken);
+        repository.ListFacilitiesAsync(cancellationToken);
 
     public async Task<IReadOnlyList<Guid>> ValidateAndLockAsync(
         IReadOnlyList<Guid>? facilityIds, CancellationToken cancellationToken)
@@ -22,10 +22,10 @@ internal sealed class ClinicianFacilityService(ISchedulingRepository repository)
 
         var ids = facilityIds.Order().ToArray();
         await repository.AcquireProvisioningLocksAsync(ids, [], cancellationToken);
-        var provisioned = await repository.ListProvisionedFacilitiesAsync(cancellationToken);
+        var provisioned = await repository.ListFacilitiesAsync(cancellationToken);
         var eligible = provisioned.Select(facility => facility.Id).ToHashSet();
         if (ids.Any(id => !eligible.Contains(id)))
-            throw new ValidationException("Select facilities that exist and have an operating policy.");
+            throw new ValidationException("Select facilities that exist.");
 
         return ids;
     }

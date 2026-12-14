@@ -37,6 +37,7 @@ public static class DependencyInjection
         services.AddScoped<IAppointmentProposalService, AppointmentProposalService>();
         services.AddScoped<IAppointmentProposalResponseService, AppointmentProposalResponseService>();
         services.AddScoped<ProposalCandidateSearch>();
+        services.AddScoped<ProposalArbitration>();
         services.AddScoped<IProcessTriageService, ProcessTriageService>();
         services.AddSchedulingProvisioning();
         services.AddScoped<ISchedulingService, SchedulingService>();
@@ -54,6 +55,7 @@ public static class DependencyInjection
     public static IServiceCollection AddSchedulingProvisioning(this IServiceCollection services)
     {
         services.AddSingleton(TimeProvider.System);
+        services.TryAddSingleton(new AppointmentRequestOptions(null));
         services.AddScoped<ISchedulingProvisioningService, SchedulingProvisioningService>();
         return services;
     }

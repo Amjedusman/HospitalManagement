@@ -60,7 +60,7 @@ public sealed partial class PostgresSchedulingTests
         var proposal = Assert.IsType<AppointmentProposal>(request.Proposal);
         Assert.Equal(fixture.Facility.Id, proposal.FacilityId);
         Assert.Equal(fixture.Doctors[0].Id, proposal.DoctorId);
-        Assert.Equal(Start.AddMinutes(15), proposal.Start);
+        Assert.Equal(Start.AddMinutes(30), proposal.Start);
         Assert.False(await db.Appointments.AnyAsync(item => item.AppointmentRequestId == requestId));
         Assert.Equal(ProposalResponseOutcome.Success, (await AcceptAsync(fixture, owner, requestId)).Outcome);
         Assert.True(await db.Appointments.AnyAsync(item => item.AppointmentRequestId == requestId));
@@ -146,13 +146,14 @@ public sealed partial class PostgresSchedulingTests
         var routineProposal = (await db.AppointmentRequests.SingleAsync(item => item.Id == routine)).Proposal!;
         var soonProposal = (await db.AppointmentRequests.SingleAsync(item => item.Id == soon)).Proposal!;
         Assert.Equal(fixture.Doctors[0].Id, routineProposal.DoctorId);
-        Assert.Equal(Start.AddMinutes(15), routineProposal.Start);
+        Assert.Equal(Start.AddMinutes(30), routineProposal.Start);
         Assert.Equal(Start.AddHours(-1), soonProposal.Start);
+        Assert.Equal(TimeSpan.FromMinutes(30), soonProposal.End - soonProposal.Start);
         Assert.NotEqual(fixture.Doctors[0].Id, soonProposal.DoctorId);
     }
 
     [PostgresFact]
-    public async Task ProposalCanStartAtTheEndOfExistingOccupancy()
+    public async Task ProposalUsesFirstExactSlotAfterExistingOccupancy()
     {
         await using var fixture = await Fixture.CreateAsync(ProposalPolicy());
         var occupancyEnd = Start.AddMinutes(-23);
@@ -168,7 +169,7 @@ public sealed partial class PostgresSchedulingTests
         var db = scope.ServiceProvider.GetRequiredService<HospitalManagementDbContext>();
         var proposal = (await db.AppointmentRequests.SingleAsync(item => item.Id == requestId)).Proposal!;
         Assert.Equal(fixture.Doctors[0].Id, proposal.DoctorId);
-        Assert.Equal(occupancyEnd, proposal.Start);
+        Assert.Equal(Start, proposal.Start);
     }
 
     [PostgresFact]
@@ -205,20 +206,20 @@ public sealed partial class PostgresSchedulingTests
 
     private static async Task<Guid> SeedFinalTriageAsync(
         Fixture fixture, TriageDecision decision, UrgencyBand band, bool expiredProposal = false, int patientIndex = 0,
-        VisitType visitType = VisitType.Consultation, string? department = null)
+        VisitType visitType = VisitType.Consultation, string? department = null, DateOnly? preferredDate = null)
     {
         var selection = new ClinicalSelection([new(Guid.NewGuid(), "test", "Test")], null);
         var empty = new ClinicalSelection([], null);
         var request = new AppointmentRequest(fixture.Patients[patientIndex].Id,
             new VisitDetails(new VisitSelections(selection, selection), 1, null, visitType),
             new ClinicalContext(new ClinicalContextSelections(empty, empty, new AllergyReport(AllergyReportStatus.NoKnownAllergies, empty))),
-            new AppointmentPreferences(DateOnly.FromDateTime(Start.UtcDateTime), preferredDoctorId: fixture.Doctors[0].Id,
+            new AppointmentPreferences(preferredDate ?? DateOnly.FromDateTime(Start.UtcDateTime), preferredDoctorId: fixture.Doctors[0].Id,
                 preferredFacilityId: fixture.Facility.Id, department: department),
             TriageConsent.Granted());
         request.Submit();
         request.StartValidation();
         request.RecordValidationOutcome(true);
-        request.RecordTriageDecision(decision);
+        request.RecordTriageDecision(decision, urgency: band);
 
         var assessment = new TriageAssessment(request.Id);
         var attempt = new TriageAttempt(TriageAttemptOutcome.Decided, TriageInferenceStatus.Success,

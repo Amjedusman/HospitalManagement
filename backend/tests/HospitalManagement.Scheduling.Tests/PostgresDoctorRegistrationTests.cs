@@ -4,9 +4,6 @@ using HospitalManagement.Application;
 using HospitalManagement.Application.Abstractions.Persistence.Repositories;
 using HospitalManagement.Application.Features.Doctors.DTO.Requests;
 using HospitalManagement.Application.Features.Doctors.Interfaces;
-using HospitalManagement.Application.Features.Scheduling.DTO.Requests;
-using HospitalManagement.Application.Features.Scheduling.Interfaces;
-using HospitalManagement.Domain.AppointmentRequests.Enums;
 using HospitalManagement.Domain.HealthcareProfessionals.Doctors.Aggregates;
 using HospitalManagement.Domain.Scheduling.Facilities.Aggregates;
 using HospitalManagement.Domain.Scheduling.Facilities.Entities;
@@ -116,9 +113,6 @@ public sealed class PostgresDoctorRegistrationTests
         };
         db.Facilities.AddRange(facilities);
         await db.SaveChangesAsync();
-        await scope.ServiceProvider.GetRequiredService<ISchedulingProvisioningService>().ImportAsync(
-            new SchedulingProvisioningInput(facilities.Select(facility => new FacilityProvisioningInput(
-                facility.Id, "Etc/UTC", [new(DayOfWeek.Monday, 480, 1080)], [VisitType.Consultation])).ToArray()), default);
         return facilities.Select(facility => facility.Id).ToArray();
     }
 

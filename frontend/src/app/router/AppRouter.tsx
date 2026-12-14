@@ -15,6 +15,7 @@ import AdministratorDashboard from '@/features/administrators/pages/Administrato
 import AdministratorRegistrationPage from '@/features/administrators/pages/AdministratorRegistrationPage'
 import UserCategoryPage from '@/features/administrators/pages/UserCategoryPage'
 import UserDetailsPage from '@/features/administrators/pages/UserDetailsPage'
+import { FacilitiesPage, FacilityPage } from '@/features/administrators/pages/FacilityManagementPage'
 import { userCategories } from '@/features/administrators/userCategories'
 import DoctorDashboard from '@/features/doctors/pages/DoctorDashboard'
 import NurseDashboard from '@/features/nurses/pages/NurseDashboard'
@@ -56,6 +57,8 @@ export default function AppRouter() {
               element={<AdministratorDashboard />}
             />
             <Route path="/admin/register" element={<AdministratorRegistrationPage />} />
+            <Route path="/admin/facilities" element={<FacilitiesPage />} />
+            <Route path="/admin/facilities/:facilityId" element={<FacilityPage />} />
             {userCategories.map((category) => (
               <Route key={category.slug} path={`/admin/users/${category.slug}`}>
                 <Route index element={<UserCategoryPage key={category.slug} category={category} />} />

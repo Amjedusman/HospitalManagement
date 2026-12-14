@@ -161,7 +161,7 @@ internal sealed class ProcessTriageService(
 
             if (request.TriageStartedAt is null) request.StartTriage();
             assessment.RecordAttempt(attempt, decision);
-            if (decision is { } value) request.RecordTriageDecision(value, attempt.ModelVersion);
+            if (decision is { } value) request.RecordTriageDecision(value, attempt.ModelVersion, attempt.Band);
             else request.MarkTriageUnavailable(attempt.Reason);
 
             await unitOfWork.SaveChangesAsync(cancellationToken);

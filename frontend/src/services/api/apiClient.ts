@@ -43,6 +43,7 @@ function normalizeApiError(error: AxiosError): ApiError {
   const responseData = error.response?.data as
     | Record<string, unknown>
     | undefined
+  const timedOut = !error.response && (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT')
 
   return {
     message:
@@ -57,7 +58,7 @@ function normalizeApiError(error: AxiosError): ApiError {
     status: error.response?.status ?? null,
 
     errors: responseData?.errors ?? null,
-    code: typeof responseData?.code === 'string' ? responseData.code : undefined,
+    code: timedOut ? 'request_timeout' : typeof responseData?.code === 'string' ? responseData.code : undefined,
   }
 }
 

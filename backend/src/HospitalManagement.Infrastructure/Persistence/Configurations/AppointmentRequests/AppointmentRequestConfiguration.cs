@@ -18,6 +18,7 @@ internal sealed class AppointmentRequestConfiguration : IEntityTypeConfiguration
 
         builder.Property(r => r.PatientId).IsRequired().HasColumnName("PatientId");
         builder.Property(r => r.Status).IsRequired().HasStringEnumConversion();
+        builder.Property(r => r.ProposalDiagnostic).HasMaxLength(64);
 
         builder.Property(r => r.LatestTriageDecision).HasStringEnumConversion();
         builder.Property(r => r.TriageModelVersion);

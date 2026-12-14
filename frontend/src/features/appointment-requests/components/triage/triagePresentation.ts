@@ -21,12 +21,13 @@ export function lifecycleLabel(status: string): string {
 
 export function triagePresentation(current: AppointmentRequestStatus) {
   const { status, patientStage, urgencyBand, triageOutcome, triageMessage, emergencyGuidance } = current
-  if (status === 'Referred' && (urgencyBand === 'Emergency' || triageOutcome === 'EmergencyReferral')) {
+  if (urgencyBand === 'Emergency' || triageOutcome === 'EmergencyReferral') {
     return {
       title: 'Emergency',
       message: triageOutcome === 'EmergencyReferral' ? 'Emergency referral' : 'Referred to Clinical Staff',
       emergency: true,
-      guidance: triageOutcome === 'EmergencyReferral' ? emergencyGuidance?.trim() : undefined,
+      guidance: 'Emergency detected. Do not wait for an appointment. Please seek immediate emergency medical assistance or call 112 now.',
+      additionalGuidance: triageOutcome === 'EmergencyReferral' ? emergencyGuidance?.trim() : undefined,
     }
   }
 

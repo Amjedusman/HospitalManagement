@@ -410,6 +410,24 @@ Use a disposable environment with the existing schema, an owner Patient account,
 | Status request in flight during an account change | Sign out or switch accounts before completion. | The prior account's query is cancelled or discarded. Its data does not render in the new session. |
 | Mobile and desktop layouts with keyboard and assistive technology | Navigate status, emergency, and refresh controls. | Labels remain readable without color, changes are announced, and controls remain usable. |
 
+## Day 3 Task 3.1 revision — Rolling Availability and Urgency Arbitration
+
+**Task and scope.** Administrator facility management and additive seeding replace the facility-hours scheduling gate. Task 3.2 uses exact common Availability rows and checks proposal priority. Task 3.3 retains owner-only actions and now books the protected rows with the appointment and acknowledgement.
+
+**Implementation and source review.** The UTC seed spans the configured number of calendar dates starting today. It generates 16 half-hour slots per assigned doctor, assigned nurse, and active room per weekday, covering 08:30–12:00 and 13:00–17:30 UTC. Facility hours and overrides no longer govern proposal generation. Exact replays, overlapping historical intervals, and booked or blocked intervals are preserved.
+
+`GET /api/administrators/facilities` lists all facilities. Facility detail and `doctors`, `nurses`, and `rooms` reads are available beneath the selected facility ID. `POST /api/administrators/facilities/{id}/availability/seed` returns the UTC date range, resource counts, and created and skipped slots. These routes require Administrator authorization.
+
+Routine retains the configured duration and books all consecutive rows needed to cover it. Soon and Urgent use one row. Routine and Soon respect the preferred earliest date and try the preferred period first on each date. Urgent ignores both preferences and refers to clinical staff when a slot cannot be offered. Emergency bypasses scheduling and shows the 112 alert. Urgent outranks Soon, and Soon outranks Routine for competing valid offers during search and acceptance. Offers do not book resources. Confirmation associates every protected row with the Appointment.
+
+Migrations `20261215120000_RemoveFacilityOperatingHours`, `20261215120100_AddAvailabilityDateAndGeneratedSlotUniqueness`, and `20261215120200_AddProposalGenerationDiagnostic` remove obsolete hours tables, backfill UTC dates and protect generated slot identities, and persist safe proposal outcomes. Existing appointments and historical availability are preserved. Development status diagnostics are allowlisted and owner-only.
+
+**Verification.** Source changes and test cases have been prepared. Build, automated tests, model verification, application of migrations, and browser verification remain pending. The Task 3.1–3.3 entries below describe earlier implementations and historical verification results.
+
+### Appointment submission timeout
+
+A developer-reported submission exceeded the browser's 15-second limit and reached `ProposalSent` about 22 seconds after the request was saved. The API waits for post-commit triage and proposal generation before returning the submission response. The frontend now allows 75 seconds for new and existing-draft submissions. If either submission times out without an HTTP response, the form preserves the entered values, marks the signed-in patient's history for refetch, and links to Appointment Requests without retrying the write. The frontend source was reviewed. Build and browser verification are pending.
+
 ## Day 3 Task 3.1 — Scheduling and Resource Availability Foundation
 
 **Status.** Implemented, source-reviewed, and test-verified. The developer reported successful restore, Release build, EF model snapshot check, and application of the scheduling migration. Codex independently ran the Release test binaries. All 85 non-PostgreSQL tests and all 11 PostgreSQL integration tests passed, with no failures or skips. The EF snapshot check reported no pending changes, and the full migration chain applied through `AddSchedulingFoundation` on a fresh, disposable PostgreSQL 18 instance. Codex ran the operator command twice with the same override and verified that exactly one row persisted. The developer's environment and the full manual checklist, including ambiguous commit fault injection, remain unverified.

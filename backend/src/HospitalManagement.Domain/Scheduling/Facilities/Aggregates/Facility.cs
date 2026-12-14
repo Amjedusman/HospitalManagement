@@ -46,18 +46,6 @@ public sealed class Facility
         Touch();
     }
 
-    public void ConfigureOperatingSchedule(FacilityOperatingSchedule schedule)
-    {
-        ArgumentNullException.ThrowIfNull(schedule);
-        if (TimeZoneId is not null)
-        {
-            throw new FacilityDomainException("This facility already has an operating schedule.");
-        }
-
-        TimeZoneId = schedule.TimeZoneId;
-        Touch();
-    }
-
     private static string ValidateName(string name)
     {
         if (string.IsNullOrWhiteSpace(name))

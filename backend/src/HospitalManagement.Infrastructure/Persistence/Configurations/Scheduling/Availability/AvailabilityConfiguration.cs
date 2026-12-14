@@ -21,6 +21,10 @@ internal sealed class AvailabilityConfiguration : IEntityTypeConfiguration<Avail
         builder.HasOne<Facility>().WithMany().HasForeignKey(a => a.FacilityId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(a => new { a.FacilityId, a.ResourceType, a.ResourceId, a.Start, a.End })
             .HasDatabaseName("IX_Availability_Facility_Resource_Interval");
+        builder.Property(a => a.Date).HasColumnType("date").IsRequired();
+        builder.Property(a => a.IsSeeded).IsRequired();
+        builder.HasIndex(a => new { a.FacilityId, a.ResourceType, a.ResourceId, a.Start, a.End }, "UX_Availability_SeededSlot")
+            .IsUnique().HasFilter("\"IsSeeded\"");
         builder.Property(a => a.Start).IsRequired();
         builder.Property(a => a.End).IsRequired();
         builder.Property(a => a.Status).IsRequired().HasStringEnumConversion();

@@ -46,6 +46,7 @@ export default function DashboardLayout() {
             {userCategories.map((category) => <NavLink key={category.slug}
               to={`/admin/users/${category.slug}`}>{category.label}</NavLink>)}
             <NavLink to="/admin/register">Register user</NavLink>
+            <NavLink to="/admin/facilities">Facility management</NavLink>
           </>}
           {user?.role === 'StaffMember' && <>
             <NavLink end to="/staff/patients">All Patients</NavLink>

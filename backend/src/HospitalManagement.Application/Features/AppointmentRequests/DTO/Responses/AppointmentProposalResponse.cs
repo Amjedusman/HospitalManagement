@@ -3,7 +3,7 @@ namespace HospitalManagement.Application.Features.AppointmentRequests.DTO.Respon
 public enum ProposalResponseOutcome
 {
     Success, Forbidden, NotFound, InvalidReason, Expired, NotActionable,
-    InvalidState, SlotUnavailable, RejectionMismatch, OutcomeUnknown
+    InvalidState, SlotUnavailable, RejectionMismatch, OutcomeUnknown, Contended
 }
 
 public sealed record AppointmentProposalResponse(

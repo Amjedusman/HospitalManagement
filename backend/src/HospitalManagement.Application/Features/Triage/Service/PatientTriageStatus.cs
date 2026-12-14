@@ -40,7 +40,8 @@ internal static class PatientTriageStatus
     internal static (string? Outcome, string? Message, string? Guidance, UrgencyBand? Band) Describe(
         AppointmentRequestStatus status, TriageDecisionHistory? latest)
     {
-        if (status == AppointmentRequestStatus.Referred)
+        if (status == AppointmentRequestStatus.Referred ||
+            (status == AppointmentRequestStatus.ProposalSent && latest?.Attempt?.Band == UrgencyBand.Emergency))
         {
             if (latest is
                 {
@@ -60,7 +61,7 @@ internal static class PatientTriageStatus
                 !string.IsNullOrWhiteSpace(emergency.EmergencyPolicyVersion))
                 return ("EmergencyReferral", ReferralMessage, ApprovedGuidance(emergency), UrgencyBand.Emergency);
 
-            return (nameof(TriageDecision.ReferToClinicalStaff), ReferralMessage, null, ScoreBand(status, latest));
+            return (nameof(TriageDecision.ReferToClinicalStaff), ReferralMessage, null, ScoreBand(AppointmentRequestStatus.Referred, latest));
         }
 
         return status switch
@@ -108,6 +109,7 @@ internal static class PatientTriageStatus
             ? AppointmentRequestStatus.Referred
             : AppointmentRequestStatus.Triaged;
         return status == expectedStatus ||
+            (band == UrgencyBand.Urgent && status is (AppointmentRequestStatus.Triaged or AppointmentRequestStatus.ProposalSent)) ||
             (expectedStatus == AppointmentRequestStatus.Triaged && status == AppointmentRequestStatus.ProposalSent)
             ? band : null;
     }

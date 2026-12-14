@@ -23,7 +23,15 @@ public sealed record VisitSchedulingRequirements(
 {
     internal Guid? RequiredFacilityId { get; init; }
     internal string? DoctorDepartment { get; init; }
+    internal bool RequiresExactSlots { get; init; }
 }
 
 public sealed record SchedulingCandidate(
-    SchedulingResources Resources, AppointmentSchedule Schedule, VisitSchedulingRequirements Requirements);
+    SchedulingResources Resources, AppointmentSchedule Schedule, VisitSchedulingRequirements Requirements)
+{
+    public AppointmentSchedule ProtectedSchedule => Requirements.RequiresExactSlots
+        ? new(Schedule.Start, Schedule.Start.AddTicks(
+            (long)Math.Ceiling((decimal)(Schedule.End - Schedule.Start).Ticks / TimeSpan.FromMinutes(30).Ticks)
+            * TimeSpan.FromMinutes(30).Ticks))
+        : Schedule;
+}

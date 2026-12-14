@@ -5,6 +5,7 @@ namespace HospitalManagement.Application.Abstractions.Persistence.Repositories;
 public interface IAppointmentRequestRepository
 {
     void Add(AppointmentRequest request);
+    Task<IReadOnlyList<AppointmentRequest>> ListPendingProposalsAsync(Guid facilityId, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<AppointmentRequest>> ListOwnedAsync(Guid patientId, CancellationToken cancellationToken);
 

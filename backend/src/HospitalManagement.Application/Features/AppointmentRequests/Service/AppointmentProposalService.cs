@@ -3,14 +3,11 @@ using HospitalManagement.Application.Abstractions.Persistence;
 using HospitalManagement.Application.Abstractions.Persistence.Repositories;
 using HospitalManagement.Application.Features.AppointmentRequests.DTO.Responses;
 using HospitalManagement.Application.Features.AppointmentRequests.Interfaces;
-using HospitalManagement.Application.Features.Scheduling.DTO.Requests;
+using HospitalManagement.Application.Features.Scheduling.Interfaces;
 using HospitalManagement.Application.Features.Triage.Services;
 using HospitalManagement.Domain.AppointmentRequests.Enums;
-using HospitalManagement.Domain.AppointmentRequests.Rules;
 using HospitalManagement.Domain.AppointmentRequests.ValueObjects;
 using HospitalManagement.Domain.Triage.Enums;
-using HospitalManagement.Domain.Triage.Rules;
-using HospitalManagement.Domain.Triage.ValueObjects;
 using HospitalManagement.Domain.UserAccounts.Enums;
 
 namespace HospitalManagement.Application.Features.AppointmentRequests.Services;
@@ -22,11 +19,65 @@ internal sealed class AppointmentProposalService(
     ITriageAssessmentRepository assessments,
     IUnitOfWork unitOfWork,
     ProposalCandidateSearch search,
+    ProposalArbitration arbitration,
+    ISchedulingService scheduling,
     AppointmentProposalOptions options,
     TimeProvider clock) : IAppointmentProposalService
 {
+    public Task BeginAttemptAsync(Guid accountId, Guid requestId, Guid attemptId, CancellationToken cancellationToken) =>
+        RecordAttemptAsync(accountId, requestId, attemptId, false, cancellationToken);
+
+    public Task<bool> EndInterruptedAttemptAsync(Guid accountId, Guid requestId, Guid attemptId, CancellationToken cancellationToken) =>
+        RecordAttemptAsync(accountId, requestId, attemptId, true, cancellationToken);
+
+    private async Task<bool> RecordAttemptAsync(Guid accountId, Guid requestId, Guid attemptId, bool interrupted,
+        CancellationToken cancellationToken)
+    {
+        var account = await accounts.GetByIdAsync(accountId, cancellationToken);
+        if (account is not { IsActive: true, Role: UserRole.Patient }) return false;
+        var patient = await patients.FindByUserAccountIdAsync(accountId, cancellationToken);
+        if (patient is null) return false;
+
+        await unitOfWork.BeginTransactionAsync(cancellationToken);
+        var committed = false;
+        try
+        {
+            var request = await requests.FindOwnedForUpdateAsync(patient.Id, requestId, cancellationToken);
+            if (request is not { Status: AppointmentRequestStatus.Triaged, Proposal: null } ||
+                (interrupted && request.ProposalDiagnostic != $"pending:{attemptId:N}")) return false;
+
+            request.RecordProposalDiagnostic(interrupted ? "scheduling_unavailable" : $"pending:{attemptId:N}");
+            if (interrupted)
+            {
+                var assessment = await assessments.FindAsync(request.Id, false, cancellationToken);
+                if (AppointmentProposalPolicy.SavedSchedulingBand(PatientTriageStatus.LatestEntry(assessment),
+                        request.LatestTriageDecision) == UrgencyBand.Urgent)
+                    request.ReferToClinicalStaff("An urgent appointment slot could not be offered.");
+            }
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await unitOfWork.CommitTransactionAsync(cancellationToken);
+            committed = true;
+            return request.Status == AppointmentRequestStatus.Referred;
+        }
+        finally
+        {
+            if (!committed) await unitOfWork.RollbackTransactionAsync(CancellationToken.None);
+        }
+    }
+
     public async Task<AppointmentProposalGenerationResult> GenerateAsync(
-        Guid accountId, Guid requestId, CancellationToken cancellationToken)
+        Guid accountId, Guid requestId, CancellationToken cancellationToken, Guid? attemptId = null)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var result = await TryGenerateAsync(accountId, requestId, cancellationToken, attemptId);
+            if (result.Outcome != ProposalGenerationOutcome.Contended) return result;
+        }
+        return new(ProposalGenerationOutcome.Contended, "proposal_contention");
+    }
+
+    private async Task<AppointmentProposalGenerationResult> TryGenerateAsync(
+        Guid accountId, Guid requestId, CancellationToken cancellationToken, Guid? attemptId)
     {
         var writing = false;
         try
@@ -61,41 +112,35 @@ internal sealed class AppointmentProposalService(
                         : new(ProposalGenerationOutcome.ExistingProposalPreserved, "existing_proposal_preserved");
                 }
 
-                if (!AppointmentRequestTransitionRule.CanCreateProposal(request.Status, request.LatestTriageDecision))
+                if (request.Status != AppointmentRequestStatus.Triaged ||
+                    (attemptId.HasValue && request.ProposalDiagnostic != $"pending:{attemptId:N}"))
                 {
                     return new(ProposalGenerationOutcome.Ineligible, "request_not_eligible");
                 }
 
                 var assessment = await assessments.FindAsync(request.Id, forUpdate: false, cancellationToken);
-                var latest = assessment?.DecisionHistory.MaxBy(entry => entry.Sequence);
-                if (latest is not { Decision: { } decision, Attempt:
-                    { Outcome: TriageAttemptOutcome.Decided, InferenceStatus: TriageInferenceStatus.Success,
-                        EmergencyMatched: false, Band: { } band } attempt } ||
-                    attempt.PolicyId != TriageDecisionPolicy.Id || string.IsNullOrWhiteSpace(attempt.PolicyVersion) ||
-                    attempt.Reason != PatientTriageStatus.ScoreDecisionReason ||
-                    decision != request.LatestTriageDecision ||
-                    band is not (UrgencyBand.Routine or UrgencyBand.Soon) ||
-                    decision != TriageDecisionPolicy.DecisionForBand(band))
+                if (AppointmentProposalPolicy.SavedSchedulingBand(PatientTriageStatus.LatestEntry(assessment),
+                    request.LatestTriageDecision) is not { } band || band == UrgencyBand.Emergency)
                 {
                     return new(ProposalGenerationOutcome.ValidationFailed, "triage_outcome_not_verifiable");
                 }
 
                 if (request.VisitDetails.VisitType is not { } visitType)
                 {
-                    return new(ProposalGenerationOutcome.ValidationFailed, "visit_type_missing");
+                    return await FinishUnsuccessfulAsync(new(ProposalGenerationOutcome.ValidationFailed, "visit_type_missing"));
                 }
 
                 if (!AppointmentProposalPolicy.TryReadLifetime(options, out var lifetime) ||
-                    !AppointmentProposalPolicy.TryReadRequirements(options, visitType, out var requirements, out var duration))
+                    !AppointmentProposalPolicy.TryReadRequirements(options, visitType, out var requirements, out var duration, band))
                 {
-                    return new(ProposalGenerationOutcome.ConfigurationInvalid, "proposal_policy_invalid");
+                    return await FinishUnsuccessfulAsync(new(ProposalGenerationOutcome.ConfigurationInvalid, "proposal_policy_invalid"));
                 }
 
                 var result = await search.FindAsync(patient.Id, request.AppointmentPreferences, band, requirements!,
                     duration, cancellationToken);
                 if (result.Candidate is not { } candidate)
                 {
-                    return new(result.Outcome, result.ReasonCode);
+                    return await FinishUnsuccessfulAsync(new(result.Outcome, result.ReasonCode));
                 }
 
                 var createdAt = clock.GetUtcNow();
@@ -107,7 +152,7 @@ internal sealed class AppointmentProposalService(
                         duration, cancellationToken);
                     if (result.Candidate is not { } refreshed)
                     {
-                        return new(result.Outcome, result.ReasonCode);
+                        return await FinishUnsuccessfulAsync(new(result.Outcome, result.ReasonCode));
                     }
 
                     candidate = refreshed;
@@ -115,18 +160,38 @@ internal sealed class AppointmentProposalService(
                     expiry = CalculateExpiry(createdAt, candidate.Schedule.Start, lifetime);
                     if (expiry <= createdAt)
                     {
-                        return new(ProposalGenerationOutcome.ValidationFailed, "candidate_elapsed");
+                        return await FinishUnsuccessfulAsync(new(ProposalGenerationOutcome.ValidationFailed, "candidate_elapsed"));
                     }
                 }
 
+                var priority = await arbitration.LockAndCheckAsync(candidate, band, cancellationToken);
+                if (priority != ProposalPriorityResult.Clear || !(await scheduling.ValidateAsync(candidate, cancellationToken)).IsSchedulable)
+                    return new(ProposalGenerationOutcome.Contended, "proposal_contention");
+
                 var resources = candidate.Resources;
                 request.CreateProposal(new AppointmentProposal(resources.DoctorId, resources.FacilityId, resources.RoomId,
-                    candidate.Schedule.Start, candidate.Schedule.End, expiry, nurseId: resources.NurseId));
+                    candidate.Schedule.Start, candidate.Schedule.End, expiry, nurseId: resources.NurseId), band);
                 writing = true;
                 await unitOfWork.SaveChangesAsync(cancellationToken);
                 await unitOfWork.CommitTransactionAsync(cancellationToken);
                 committed = true;
                 return new(ProposalGenerationOutcome.Created, "proposal_created", request.UpdatedAt);
+
+                async Task<AppointmentProposalGenerationResult> FinishUnsuccessfulAsync(AppointmentProposalGenerationResult failure)
+                {
+                    request.RecordProposalDiagnostic(failure.Outcome == ProposalGenerationOutcome.NoSuitableCandidate
+                        ? "no_suitable_candidate" : "scheduling_unavailable");
+                    if (band == UrgencyBand.Urgent)
+                        request.ReferToClinicalStaff("An urgent appointment slot could not be offered.");
+
+                    writing = true;
+                    await unitOfWork.SaveChangesAsync(cancellationToken);
+                    await unitOfWork.CommitTransactionAsync(cancellationToken);
+                    committed = true;
+                    return band == UrgencyBand.Urgent
+                        ? new(ProposalGenerationOutcome.Referred, "urgent_referred", request.UpdatedAt)
+                        : failure;
+                }
             }
             finally
             {

@@ -48,6 +48,8 @@ function RequestDetail({ accountId, requestId }: { accountId: string; requestId:
       <section className={styles.card}>
         <h2>Current status</h2>
         {current.data && <TriageStatus current={current.data} />}
+        {current.data?.proposalPending && <p role="status">Checking appointment availability…</p>}
+        {current.data?.proposalDiagnostic && <p role="status">{current.data.proposalDiagnostic}</p>}
         {current.isPending && <p role="status">Loading current status…</p>}
         <p className={styles.reference}>Reference {detail.data.requestId}</p>
         <p>Last updated {new Date(current.data?.updatedAt ?? detail.data.updatedAt).toLocaleString()}</p>

@@ -180,9 +180,11 @@ public sealed class AppointmentRequest
         Touch();
     }
 
-    public void RecordTriageDecision(TriageDecision decision, string? modelVersion = null)
+    public void RecordTriageDecision(TriageDecision decision, string? modelVersion = null, UrgencyBand? urgency = null)
     {
         TriageDecisionPolicy.EnsureValidDecision(decision);
+        if (urgency == UrgencyBand.Urgent && decision != TriageDecision.ReferToClinicalStaff)
+            throw new AppointmentRequestDomainException("Urgent scheduling requires a saved clinical referral decision.");
 
         if (Status is not (AppointmentRequestStatus.AwaitingTriage
             or AppointmentRequestStatus.PendingManualTriage
@@ -197,7 +199,7 @@ public sealed class AppointmentRequest
         TriageFailureReason = null;
         TriagedAt = DateTimeOffset.UtcNow;
 
-        if (TriageDecisionPolicy.RequiresClinicalReferral(decision))
+        if (TriageDecisionPolicy.RequiresClinicalReferral(decision) && urgency != UrgencyBand.Urgent)
         {
             Status = AppointmentRequestStatus.Referred;
             ReferralReason = "Triage decision requires clinical staff review.";
@@ -236,9 +238,23 @@ public sealed class AppointmentRequest
         Touch();
     }
 
-    public void CreateProposal(AppointmentProposal proposal)
+    public string? ProposalDiagnostic { get; private set; }
+
+    public void RecordProposalDiagnostic(string? outcome)
     {
-        if (!AppointmentRequestTransitionRule.CanCreateProposal(Status, LatestTriageDecision))
+        if (Status == AppointmentRequestStatus.Triaged && Proposal is null && ProposalDiagnostic != outcome)
+        {
+            ProposalDiagnostic = outcome;
+            Touch();
+        }
+    }
+
+    public void CreateProposal(AppointmentProposal proposal, UrgencyBand? verifiedBand = null)
+    {
+        var canScheduleUrgent = Status == AppointmentRequestStatus.Triaged && verifiedBand == UrgencyBand.Urgent &&
+            LatestTriageDecision == TriageDecision.ReferToClinicalStaff;
+        if (verifiedBand == UrgencyBand.Emergency ||
+            (!AppointmentRequestTransitionRule.CanCreateProposal(Status, LatestTriageDecision) && !canScheduleUrgent))
         {
             throw new AppointmentRequestDomainException("A proposal cannot be created in the current state.");
         }
@@ -259,6 +275,7 @@ public sealed class AppointmentRequest
         }
 
         Proposal = proposal;
+        ProposalDiagnostic = null;
         Status = AppointmentRequestStatus.ProposalSent;
         Touch();
     }

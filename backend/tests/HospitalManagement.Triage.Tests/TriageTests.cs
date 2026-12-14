@@ -183,10 +183,10 @@ public sealed class TriageTests
     [InlineData(61, UrgencyBand.Urgent)]
     [InlineData(80, UrgencyBand.Emergency)]
     [InlineData(100, UrgencyBand.Emergency)]
-    public async Task ScoreBasedReferralExposesItsBandWithoutEmergencyGuidance(double score, UrgencyBand band)
+    public async Task ScoreBasedUrgencyExposesItsBandWithoutRewritingTheDecision(double score, UrgencyBand band)
     {
         var store = new SyntheticStore { NextPrediction = Prediction(score) };
-        Assert.Equal("Referred", (await store.ProcessAsync()).Status);
+        Assert.Equal(band == UrgencyBand.Urgent ? "Triaged" : "Referred", (await store.ProcessAsync()).Status);
         var history = Assert.Single(store.Assessment!.DecisionHistory);
         Assert.Equal(TriageDecision.ReferToClinicalStaff, history.Decision);
         Assert.Equal(TriageInferenceStatus.Success, history.Attempt!.InferenceStatus);
@@ -196,7 +196,8 @@ public sealed class TriageTests
         var status = store.PatientStatus();
         Assert.Equal("ReferToClinicalStaff", status.GetProperty("triageOutcome").GetString());
         Assert.Equal(band.ToString(), status.GetProperty("urgencyBand").GetString());
-        Assert.Equal("A member of staff will contact you.", status.GetProperty("triageMessage").GetString());
+        Assert.Equal(band == UrgencyBand.Urgent ? "Your appointment request has been processed." : "A member of staff will contact you.",
+            status.GetProperty("triageMessage").GetString());
         Assert.Equal(JsonValueKind.Null, status.GetProperty("emergencyGuidance").ValueKind);
     }
 
@@ -788,6 +789,9 @@ public sealed class TriageTests
         public Guid OtherAccountId => _otherAccount.Id;
         public Guid StaffAccountId => _staffAccount.Id;
         public InferenceResult NextPrediction { get; set; } = Prediction(40);
+
+        public Task<IReadOnlyList<AppointmentRequest>> ListPendingProposalsAsync(Guid facilityId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<AppointmentRequest>>([]);
 
         public Task<TriageResponse> ProcessAsync() =>
             new ProcessTriageService(this, this, this, this, this, this, _options)

@@ -26,7 +26,7 @@ internal sealed class AppointmentRequestService(
     IAppointmentConfirmationRepository confirmations,
     TriageOptions triageOptions,
     AppointmentRequestOptions options,
-    IUnitOfWork unitOfWork) : IAppointmentRequestService
+    IUnitOfWork unitOfWork, AppointmentProposalOptions? proposalOptions = null) : IAppointmentRequestService
 {
     public Task<AppointmentRequestResult<AppointmentRequestWriteResponse>> CreateDraftAsync(
         Guid accountId, AppointmentRequestInput input, CancellationToken cancellationToken) =>
@@ -95,12 +95,35 @@ internal sealed class AppointmentRequestService(
             return new(outcome, response with { Appointment = new(linked.Id, confirmedAt, slot) });
         }
 
-        if (request.Proposal is not { } proposal) return new(outcome, response);
+        if (response.UrgencyBand == "Emergency") return new(outcome, response);
+        if (request.Proposal is not { } proposal)
+        {
+            var markedPending = request.ProposalDiagnostic?.StartsWith("pending:", StringComparison.Ordinal) == true;
+            var pending = request.Status == AppointmentRequestStatus.Triaged &&
+                response.UrgencyBand is ("Routine" or "Soon" or "Urgent") &&
+                ((markedPending && now - request.UpdatedAt < TimeSpan.FromMinutes(1)) ||
+                 (request.ProposalDiagnostic is null && request.TriagedAt is { } triaged &&
+                  now - triaged < TimeSpan.FromMinutes(1)));
+            var diagnostic = request.ProposalDiagnostic switch
+            {
+                "no_suitable_candidate" => "No suitable appointment slot is currently available.",
+                "scheduling_unavailable" => "Appointment scheduling is temporarily unavailable.",
+                _ when markedPending && !pending => "Appointment scheduling did not finish. You can refresh the request status.",
+                _ => null
+            };
+            return new(outcome, response with { ProposalPending = pending, ProposalDiagnostic = diagnostic });
+        }
 
         var requested = request.AnotherSlotRequestedAt.HasValue;
         var elapsed = proposal.IsExpired(now);
         var canRespond = !requested && linked is null && request.Status == AppointmentRequestStatus.ProposalSent &&
             proposal.Status == ProposalStatus.Pending && !elapsed;
+        var canAccept = canRespond && (proposalOptions is null ||
+            (AppointmentProposalPolicy.SavedSchedulingBand(PatientTriageStatus.LatestEntry(assessment),
+                request.LatestTriageDecision) is { } band && band != HospitalManagement.Domain.Triage.Enums.UrgencyBand.Emergency &&
+             request.VisitDetails.VisitType is { } visitType &&
+             AppointmentProposalPolicy.TryReadRequirements(proposalOptions, visitType, out _, out var duration, band) &&
+             proposal.End - proposal.Start == duration));
         var stage = requested ? "AnotherSlotRequested"
             : elapsed || proposal.Status == ProposalStatus.Expired ? "AppointmentProposalExpired" : response.PatientStage;
         var offer = await confirmations.ReadSlotAsync(proposal.FacilityId, proposal.DoctorId, proposal.NurseId, proposal.RoomId,
@@ -110,7 +133,7 @@ internal sealed class AppointmentRequestService(
             PatientStage = stage,
             AnotherSlotRequestedAt = request.AnotherSlotRequestedAt,
             Proposal = new(offer, elapsed ? nameof(ProposalStatus.Expired) : proposal.Status.ToString(), proposal.ExpiresAt,
-                canRespond, canRespond, !requested && linked is null && request.CanRequestAnotherSlot(), proposal.RejectionReason)
+                canAccept, canRespond, !requested && linked is null && request.CanRequestAnotherSlot(), proposal.RejectionReason)
         });
     }
 
@@ -135,8 +158,8 @@ internal sealed class AppointmentRequestService(
             name.Length > Doctor.DepartmentMaxLength)
             errors["department"] = ["Select a department of 100 characters or fewer."];
         if (facilityId is not { } id || id == Guid.Empty ||
-            !await _appointmentPreferenceRepository.IsProvisionedFacilityAsync(id, cancellationToken))
-            errors["facilityId"] = ["Select a facility with an operating policy."];
+            !await _appointmentPreferenceRepository.FacilityExistsAsync(id, cancellationToken))
+            errors["facilityId"] = ["Select an existing facility."];
         if (errors.Count > 0) return new(AppointmentRequestOutcome.Invalid, Errors: errors);
 
         return new(AppointmentRequestOutcome.Success,
@@ -230,10 +253,10 @@ internal sealed class AppointmentRequestService(
         var preferences = values.Preferences;
         if (preferences.PreferredFacilityId is { } facilityId)
         {
-            if (!await _appointmentPreferenceRepository.IsProvisionedFacilityAsync(facilityId, cancellationToken))
+            if (!await _appointmentPreferenceRepository.FacilityExistsAsync(facilityId, cancellationToken))
                 return new(AppointmentRequestOutcome.Invalid, Errors: new Dictionary<string, string[]>
                 {
-                    ["appointmentPreferences.preferredFacilityId"] = ["Select a facility with an operating policy."]
+                    ["appointmentPreferences.preferredFacilityId"] = ["Select an existing facility."]
                 });
 
             if (preferences.PreferredDoctorId is { } doctorId && preferences.Department is { } department &&

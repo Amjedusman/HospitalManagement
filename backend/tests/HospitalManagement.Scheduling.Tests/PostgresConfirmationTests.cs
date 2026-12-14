@@ -134,6 +134,7 @@ public sealed partial class PostgresSchedulingTests
         var db = scope.ServiceProvider.GetRequiredService<HospitalManagementDbContext>();
         Assert.False(await db.Appointments.AnyAsync(item => item.AppointmentRequestId == requestId));
         Assert.False(await db.Notifications.AnyAsync(item => item.RecipientUserAccountId == owner));
+        Assert.False(await db.Availability.AnyAsync(item => item.FacilityId == fixture.Facility.Id && item.BookedAppointmentId != null));
         Assert.Equal(AppointmentRequestStatus.ProposalSent,
             (await db.AppointmentRequests.SingleAsync(item => item.Id == requestId)).Status);
     }

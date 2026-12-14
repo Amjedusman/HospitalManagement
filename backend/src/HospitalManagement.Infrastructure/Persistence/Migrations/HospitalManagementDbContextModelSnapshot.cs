@@ -79,6 +79,10 @@ namespace HospitalManagement.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("Proposal");
 
+                    b.Property<string>("ProposalDiagnostic")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("ReferralReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -874,11 +878,17 @@ namespace HospitalManagement.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
                     b.Property<DateTimeOffset>("End")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("FacilityId")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("IsSeeded")
+                        .HasColumnType("boolean");
 
                     b.Property<Guid>("ResourceId")
                         .HasColumnType("uuid")
@@ -910,6 +920,10 @@ namespace HospitalManagement.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ResourceType", "ResourceId", "Start", "End", "Status")
                         .HasDatabaseName("IX_Availability_Resource_Start_End_Status");
+
+                    b.HasIndex(new[] { "FacilityId", "ResourceType", "ResourceId", "Start", "End" }, "UX_Availability_SeededSlot")
+                        .IsUnique()
+                        .HasFilter("\"IsSeeded\"");
 
                     b.ToTable("Availability", (string)null);
                 });
@@ -1107,41 +1121,6 @@ namespace HospitalManagement.Infrastructure.Persistence.Migrations
                     b.ToTable("AppointmentClinicalCatalogueItems", (string)null);
                 });
 
-            modelBuilder.Entity("HospitalManagement.Infrastructure.Persistence.Entities.FacilityOverrideHoursRow", b =>
-                {
-                    b.Property<Guid>("FacilityId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateOnly>("Date")
-                        .HasColumnType("date");
-
-                    b.Property<int>("StartMinute")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("EndMinute")
-                        .HasColumnType("integer");
-
-                    b.HasKey("FacilityId", "Date", "StartMinute");
-
-                    b.ToTable("FacilityOverrideHours", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_FacilityOverrideHours_Interval", "\"StartMinute\" >= 0 AND \"EndMinute\" <= 1440 AND \"StartMinute\" < \"EndMinute\"");
-                        });
-                });
-
-            modelBuilder.Entity("HospitalManagement.Infrastructure.Persistence.Entities.FacilityOverrideRow", b =>
-                {
-                    b.Property<Guid>("FacilityId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateOnly>("Date")
-                        .HasColumnType("date");
-
-                    b.HasKey("FacilityId", "Date");
-
-                    b.ToTable("FacilityHoursOverrides", (string)null);
-                });
-
             modelBuilder.Entity("HospitalManagement.Infrastructure.Persistence.Entities.FacilityVisitTypeRow", b =>
                 {
                     b.Property<Guid>("FacilityId")
@@ -1154,30 +1133,6 @@ namespace HospitalManagement.Infrastructure.Persistence.Migrations
                     b.HasKey("FacilityId", "VisitType");
 
                     b.ToTable("FacilityVisitTypes", (string)null);
-                });
-
-            modelBuilder.Entity("HospitalManagement.Infrastructure.Persistence.Entities.FacilityWeeklyHoursRow", b =>
-                {
-                    b.Property<Guid>("FacilityId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("Day")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("StartMinute")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("EndMinute")
-                        .HasColumnType("integer");
-
-                    b.HasKey("FacilityId", "Day", "StartMinute");
-
-                    b.ToTable("FacilityWeeklyHours", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_FacilityWeeklyHours_Day", "\"Day\" BETWEEN 0 AND 6");
-
-                            t.HasCheckConstraint("CK_FacilityWeeklyHours_Interval", "\"StartMinute\" >= 0 AND \"EndMinute\" <= 1440 AND \"StartMinute\" < \"EndMinute\"");
-                        });
                 });
 
             modelBuilder.Entity("HospitalManagement.Infrastructure.Persistence.Entities.RefreshTokenRecord", b =>
@@ -2464,34 +2419,7 @@ namespace HospitalManagement.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("HospitalManagement.Infrastructure.Persistence.Entities.FacilityOverrideHoursRow", b =>
-                {
-                    b.HasOne("HospitalManagement.Infrastructure.Persistence.Entities.FacilityOverrideRow", null)
-                        .WithMany()
-                        .HasForeignKey("FacilityId", "Date")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("HospitalManagement.Infrastructure.Persistence.Entities.FacilityOverrideRow", b =>
-                {
-                    b.HasOne("HospitalManagement.Domain.Scheduling.Facilities.Aggregates.Facility", null)
-                        .WithMany()
-                        .HasForeignKey("FacilityId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("HospitalManagement.Infrastructure.Persistence.Entities.FacilityVisitTypeRow", b =>
-                {
-                    b.HasOne("HospitalManagement.Domain.Scheduling.Facilities.Aggregates.Facility", null)
-                        .WithMany()
-                        .HasForeignKey("FacilityId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("HospitalManagement.Infrastructure.Persistence.Entities.FacilityWeeklyHoursRow", b =>
                 {
                     b.HasOne("HospitalManagement.Domain.Scheduling.Facilities.Aggregates.Facility", null)
                         .WithMany()

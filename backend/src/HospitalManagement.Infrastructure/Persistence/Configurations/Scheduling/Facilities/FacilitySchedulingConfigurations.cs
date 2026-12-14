@@ -8,43 +8,6 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace HospitalManagement.Infrastructure.Persistence.Configurations.Scheduling.Facilities;
 
-internal sealed class FacilityWeeklyHoursConfiguration : IEntityTypeConfiguration<FacilityWeeklyHoursRow>
-{
-    public void Configure(EntityTypeBuilder<FacilityWeeklyHoursRow> builder)
-    {
-        builder.ToTable("FacilityWeeklyHours", table =>
-        {
-            table.HasCheckConstraint("CK_FacilityWeeklyHours_Day", "\"Day\" BETWEEN 0 AND 6");
-            table.HasCheckConstraint("CK_FacilityWeeklyHours_Interval",
-                "\"StartMinute\" >= 0 AND \"EndMinute\" <= 1440 AND \"StartMinute\" < \"EndMinute\"");
-        });
-        builder.HasKey(row => new { row.FacilityId, row.Day, row.StartMinute });
-        builder.HasOne<Facility>().WithMany().HasForeignKey(row => row.FacilityId).OnDelete(DeleteBehavior.Cascade);
-    }
-}
-
-internal sealed class FacilityOverrideConfiguration : IEntityTypeConfiguration<FacilityOverrideRow>
-{
-    public void Configure(EntityTypeBuilder<FacilityOverrideRow> builder)
-    {
-        builder.ToTable("FacilityHoursOverrides");
-        builder.HasKey(row => new { row.FacilityId, row.Date });
-        builder.HasOne<Facility>().WithMany().HasForeignKey(row => row.FacilityId).OnDelete(DeleteBehavior.Cascade);
-    }
-}
-
-internal sealed class FacilityOverrideHoursConfiguration : IEntityTypeConfiguration<FacilityOverrideHoursRow>
-{
-    public void Configure(EntityTypeBuilder<FacilityOverrideHoursRow> builder)
-    {
-        builder.ToTable("FacilityOverrideHours", table => table.HasCheckConstraint("CK_FacilityOverrideHours_Interval",
-            "\"StartMinute\" >= 0 AND \"EndMinute\" <= 1440 AND \"StartMinute\" < \"EndMinute\""));
-        builder.HasKey(row => new { row.FacilityId, row.Date, row.StartMinute });
-        builder.HasOne<FacilityOverrideRow>().WithMany().HasForeignKey(row => new { row.FacilityId, row.Date })
-            .OnDelete(DeleteBehavior.Cascade);
-    }
-}
-
 internal sealed class FacilityVisitTypeConfiguration : IEntityTypeConfiguration<FacilityVisitTypeRow>
 {
     public void Configure(EntityTypeBuilder<FacilityVisitTypeRow> builder)

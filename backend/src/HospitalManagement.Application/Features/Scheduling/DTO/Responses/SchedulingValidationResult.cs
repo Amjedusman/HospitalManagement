@@ -6,7 +6,6 @@ public enum SchedulingFailure
     PatientNotFound,
     TimeOutsideBookingWindow,
     ConfigurationUnavailable,
-    FacilityClosed,
     UnsuitableResource,
     RequiredResourceMissing,
     UnsupportedRequiredResource,

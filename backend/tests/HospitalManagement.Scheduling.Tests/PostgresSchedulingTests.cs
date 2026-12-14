@@ -145,22 +145,22 @@ public sealed partial class PostgresSchedulingTests
     }
 
     [PostgresFact]
-    public async Task ProvisioningIsReplaySafeAndRejectsInvalidBatchesAndActiveClosures()
+    public async Task ProvisioningIsReplaySafeAndRejectsInvalidBatches()
     {
         await using var fixture = await Fixture.CreateAsync();
         await fixture.ImportAsync(fixture.Batch);
         await using var scope = fixture.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalManagementDbContext>();
         Assert.False(db.Database.HasPendingModelChanges());
-        Assert.Equal(6, await db.Availability.CountAsync(item => item.FacilityId == fixture.Facility.Id ||
+        Assert.Equal(48, await db.Availability.CountAsync(item => item.FacilityId == fixture.Facility.Id ||
             item.ResourceId == fixture.Rooms[0].Id || item.ResourceId == fixture.Rooms[1].Id));
 
-        var day = DateOnly.FromDateTime(Start.UtcDateTime);
-        var good = new FacilityProvisioningInput(fixture.Facility.Id, Overrides: [new(day.AddDays(1), [])]);
+        var good = new FacilityProvisioningInput(fixture.Facility.Id, Availability: [
+            new(AvailabilityResourceType.Doctor, fixture.Doctors[0].Id, "2027-01-06T09:00:00Z", "2027-01-06T09:30:00Z")]);
         var invalid = new FacilityProvisioningInput(Guid.NewGuid());
         await Assert.ThrowsAsync<SchedulingProvisioningException>(() => fixture.ImportAsync(new([good, invalid])));
-        Assert.Empty(await db.Set<HospitalManagement.Infrastructure.Persistence.Entities.FacilityOverrideRow>()
-            .Where(item => item.FacilityId == fixture.Facility.Id).ToListAsync());
+        Assert.Equal(48, await db.Availability.CountAsync(item => item.FacilityId == fixture.Facility.Id ||
+            item.ResourceId == fixture.Rooms[0].Id || item.ResourceId == fixture.Rooms[1].Id));
 
         var offsetless = fixture.Batch.Facilities[0] with
         {
@@ -169,11 +169,7 @@ public sealed partial class PostgresSchedulingTests
         };
         await Assert.ThrowsAsync<SchedulingProvisioningException>(() => fixture.ImportAsync(new([offsetless])));
 
-        Assert.True((await TryReserveAsync(fixture, fixture.Appointment(0), CancellationToken.None)).IsSchedulable);
-        var closure = new FacilityProvisioningInput(fixture.Facility.Id, Overrides: [new(day, [])]);
-        await Assert.ThrowsAsync<SchedulingProvisioningException>(() => fixture.ImportAsync(new([closure])));
-        Assert.Empty(await db.Set<HospitalManagement.Infrastructure.Persistence.Entities.FacilityOverrideRow>()
-            .Where(item => item.FacilityId == fixture.Facility.Id).ToListAsync());
+
     }
 
     [PostgresFact]
@@ -204,10 +200,6 @@ public sealed partial class PostgresSchedulingTests
             new(new PhoneNumber("5551234567")));
         db.Facilities.Add(other);
         await db.SaveChangesAsync();
-
-        var home = fixture.Batch.Facilities[0];
-        var policy = new FacilityProvisioningInput(other.Id, home.TimeZoneId, home.WeeklyHours, home.SupportedVisitTypes);
-        await fixture.ImportAsync(new([policy]));
 
         var service = scope.ServiceProvider.GetRequiredService<ISchedulingService>();
         var candidate = new SchedulingCandidate(
@@ -353,12 +345,11 @@ public sealed partial class PostgresSchedulingTests
                 db.Rooms.AddRange(rooms);
                 await db.SaveChangesAsync();
 
-                var periods = doctors.Select((doctor, index) =>
-                        Period(AvailabilityResourceType.Doctor, doctor.Id, laterPreferredDoctor && index == 0))
-                    .Concat(nurses.Select(nurse => Period(AvailabilityResourceType.Nurse, nurse.Id)))
-                    .Concat(rooms.Select(room => Period(AvailabilityResourceType.Room, room.Id))).ToArray();
-                var input = new SchedulingProvisioningInput([new(facility.Id, "Etc/UTC",
-                    [new(Start.DayOfWeek, 480, 1080)], [VisitType.Consultation],
+                var periods = doctors.SelectMany((doctor, index) =>
+                        Periods(AvailabilityResourceType.Doctor, doctor.Id, laterPreferredDoctor && index == 0))
+                    .Concat(nurses.SelectMany(nurse => Periods(AvailabilityResourceType.Nurse, nurse.Id)))
+                    .Concat(rooms.SelectMany(room => Periods(AvailabilityResourceType.Room, room.Id))).ToArray();
+                var input = new SchedulingProvisioningInput([new(facility.Id,
                     DoctorIds: doctors.Select(doctor => doctor.Id).ToArray(),
                     NurseIds: nurses.Select(nurse => nurse.Id).ToArray(), Availability: periods)]);
                 var fixture = new Fixture(provider, facility, patients.ToArray(), doctors.ToArray(), nurses.ToArray(), rooms.ToArray(), input);
@@ -389,9 +380,13 @@ public sealed partial class PostgresSchedulingTests
         private static UserAccount Account(UserRole role) =>
             new(new($"scheduling-{Guid.NewGuid():N}@example.test"), new("test-only"), role);
 
-        private static AvailabilityInput Period(AvailabilityResourceType type, Guid id, bool startsLater = false) =>
-            new(type, id, Start.AddHours(startsLater ? 0.25 : -1).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture),
-                Start.AddHours(3).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture));
+        private static IEnumerable<AvailabilityInput> Periods(AvailabilityResourceType type, Guid id, bool startsLater = false)
+        {
+            const string format = "yyyy-MM-dd'T'HH:mm:sszzz";
+            for (var start = Start.AddMinutes(startsLater ? 30 : -60); start < Start.AddHours(3); start = start.AddMinutes(30))
+                yield return new(type, id, start.ToString(format, CultureInfo.InvariantCulture),
+                    start.AddMinutes(30).ToString(format, CultureInfo.InvariantCulture));
+        }
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

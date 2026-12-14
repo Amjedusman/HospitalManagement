@@ -18,6 +18,7 @@ export default function AdministratorDashboard() {
       <header className={styles.header}>
         <h1>Administrator dashboard</h1>
         <Link className={styles.primary} to="/admin/register">Register user</Link>
+        <Link className={styles.secondary} to="/admin/facilities">Facility management</Link>
       </header>
       {overview.isPending && <p role="status">Loading user counts…</p>}
       {overview.isError && <DirectoryError retry={() => void overview.refetch()} />}

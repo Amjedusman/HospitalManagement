@@ -11,8 +11,9 @@ export default function TriageStatus({ current }: { current: AppointmentRequestS
         <h3 className={styles.statusTitle}>{presentation.title}</h3>
         <p>{presentation.message}</p>
         <p className={styles.emergencyGuidance}>
-          {presentation.guidance || 'Emergency guidance is unavailable in the portal.'}
+          {presentation.guidance}
         </p>
+        {presentation.additionalGuidance && <p>{presentation.additionalGuidance}</p>}
       </div>
     )
   }

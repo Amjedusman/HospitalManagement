@@ -10,8 +10,8 @@ namespace HospitalManagement.Infrastructure.Repositories.AppointmentRequests;
 internal sealed class AppointmentPreferenceRepository(HospitalManagementDbContext dbContext)
     : IAppointmentPreferenceRepository
 {
-    public Task<bool> IsProvisionedFacilityAsync(Guid facilityId, CancellationToken cancellationToken) =>
-        dbContext.Facilities.AnyAsync(facility => facility.Id == facilityId && facility.TimeZoneId != null, cancellationToken);
+    public Task<bool> FacilityExistsAsync(Guid facilityId, CancellationToken cancellationToken) =>
+        dbContext.Facilities.AnyAsync(facility => facility.Id == facilityId, cancellationToken);
 
     public async Task<IReadOnlyList<AppointmentDoctorOption>> FindDoctorsAsync(
         Guid facilityId, string department, CancellationToken cancellationToken)

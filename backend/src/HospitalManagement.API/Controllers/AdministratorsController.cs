@@ -17,14 +17,16 @@ public sealed class AdministratorsController : ControllerBase
     private readonly ICreateAdministratorService _createAdministratorService;
     private readonly IUserDirectoryService _userDirectory;
     private readonly IClinicianFacilityService _clinicianFacilities;
+    private readonly ISchedulingProvisioningService _provisioning;
 
     public AdministratorsController(
         ICreateAdministratorService createAdministratorService, IUserDirectoryService userDirectory,
-        IClinicianFacilityService clinicianFacilities)
+        IClinicianFacilityService clinicianFacilities, ISchedulingProvisioningService provisioning)
     {
         _createAdministratorService = createAdministratorService;
         _userDirectory = userDirectory;
         _clinicianFacilities = clinicianFacilities;
+        _provisioning = provisioning;
     }
 
     [Authorize(Roles = "Administrator")]
@@ -32,6 +34,41 @@ public sealed class AdministratorsController : ControllerBase
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public Task<IReadOnlyList<FacilityOption>> ListFacilities(CancellationToken cancellationToken) =>
         _clinicianFacilities.ListAsync(cancellationToken);
+
+    [Authorize(Roles = "Administrator")]
+    [HttpGet("facilities/{facilityId:guid}")]
+    public async Task<IActionResult> Facility(Guid facilityId, CancellationToken ct) =>
+        await _provisioning.FindFacilityAsync(facilityId, ct) is { } facility ? Ok(facility) : NotFound();
+
+    [Authorize(Roles = "Administrator")]
+    [HttpGet("facilities/{facilityId:guid}/doctors")]
+    public async Task<IActionResult> FacilityDoctors(Guid facilityId, CancellationToken ct) =>
+        await _provisioning.ListDoctorsAsync(facilityId, ct) is { } doctors ? Ok(doctors) : NotFound();
+
+    [Authorize(Roles = "Administrator")]
+    [HttpGet("facilities/{facilityId:guid}/nurses")]
+    public async Task<IActionResult> FacilityNurses(Guid facilityId, CancellationToken ct) =>
+        await _provisioning.ListNursesAsync(facilityId, ct) is { } nurses ? Ok(nurses) : NotFound();
+
+    [Authorize(Roles = "Administrator")]
+    [HttpGet("facilities/{facilityId:guid}/rooms")]
+    public async Task<IActionResult> FacilityRooms(Guid facilityId, CancellationToken ct) =>
+        await _provisioning.ListRoomsAsync(facilityId, ct) is { } rooms ? Ok(rooms) : NotFound();
+
+    [Authorize(Roles = "Administrator")]
+    [HttpPost("facilities/{facilityId:guid}/availability/seed")]
+    public async Task<IActionResult> SeedAvailability(Guid facilityId, CancellationToken ct)
+    {
+        if (facilityId == Guid.Empty) return BadRequest();
+        try
+        {
+            return await _provisioning.SeedAsync(facilityId, ct) is { } result ? Ok(result) : NotFound();
+        }
+        catch (HospitalManagement.Application.Features.Scheduling.SchedulingProvisioningException)
+        {
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, detail: "Scheduling settings are unavailable.");
+        }
+    }
 
     [Authorize(Roles = "Administrator")]
     [HttpGet("users")]

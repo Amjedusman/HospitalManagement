@@ -9,6 +9,8 @@ public sealed class Availability
     public AvailabilityResourceType ResourceType { get; private set; }
     public Guid ResourceId { get; private set; }
     public Guid? FacilityId { get; private set; }
+    public DateOnly Date { get; private set; }
+    public bool IsSeeded { get; private set; }
     public DateTimeOffset Start { get; private set; }
     public DateTimeOffset End { get; private set; }
     public AvailabilityStatus Status { get; private set; }
@@ -37,9 +39,9 @@ public sealed class Availability
             throw new AvailabilityDomainException("Availability resource id is required.");
         }
 
-        if (facilityId == Guid.Empty || (resourceType == AvailabilityResourceType.Room && facilityId.HasValue))
+        if (facilityId == Guid.Empty)
         {
-            throw new AvailabilityDomainException("Room availability uses the room's facility. Clinician facility ids must be valid.");
+            throw new AvailabilityDomainException("The facility identifier must be valid.");
         }
 
         ValidatePeriod(start, end);
@@ -48,11 +50,21 @@ public sealed class Availability
         ResourceType = resourceType;
         ResourceId = resourceId;
         FacilityId = facilityId;
-        Start = start;
-        End = end;
+        Start = start.ToUniversalTime();
+        End = end.ToUniversalTime();
+        Date = DateOnly.FromDateTime(Start.UtcDateTime);
         Status = AvailabilityStatus.Available;
         CreatedAt = DateTimeOffset.UtcNow;
         UpdatedAt = CreatedAt;
+    }
+
+    public static Availability CreateSeeded(AvailabilityResourceType type, Guid resourceId, Guid facilityId,
+        DateTimeOffset start)
+    {
+        if (facilityId == Guid.Empty)
+            throw new AvailabilityDomainException("A seeded interval requires a facility.");
+
+        return new Availability(type, resourceId, start, start.AddMinutes(30), facilityId) { IsSeeded = true };
     }
 
     public void Book(Guid appointmentId)
@@ -114,8 +126,9 @@ public sealed class Availability
         }
 
         ValidatePeriod(start, end);
-        Start = start;
-        End = end;
+        Start = start.ToUniversalTime();
+        End = end.ToUniversalTime();
+        Date = DateOnly.FromDateTime(Start.UtcDateTime);
         Touch();
     }
 

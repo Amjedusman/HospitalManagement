@@ -63,6 +63,10 @@ The API issues JWT access tokens. The frontend keeps the access token in memory 
 
 The React and TypeScript frontend uses Vite, React Router, SCSS, a shared Axios client, and TanStack Query where established. Preserve the existing authentication context and role-protected routes. Keep credentials in external configuration. Development CORS allows the configured frontend origin and credentials.
 
+## Scheduling and availability
+
+Availability rows define bookable UTC periods. Administrator seeding, proposal publication, and confirmation coordinate with existing PostgreSQL resource locks. Offers do not book rows. Acceptance validates the saved urgency, arbitrates overlapping actionable offers, and commits the protected rows with the appointment.
+
 ## Standalone inference and .NET triage
 
 FastAPI loads the fitted `RandomForestRegressor` pipeline, validates inference inputs, applies the model's preprocessing, and returns an urgency score with inference metadata. The standalone [Task 2.1 progress entry](../implementation/Project_So_Far.md#day-2-task-21--standalone-python-ml-inference-api) records the current API contract and verification evidence.

@@ -1,9 +1,8 @@
-using HospitalManagement.Domain.AppointmentRequests.Enums;
+using HospitalManagement.Domain.Scheduling.Availability.Aggregates;
+using HospitalManagement.Domain.Scheduling.Availability.Enums;
 using HospitalManagement.Domain.Appointments.Aggregates;
 using HospitalManagement.Domain.Appointments.Exceptions;
 using HospitalManagement.Domain.Appointments.ValueObjects;
-using HospitalManagement.Domain.Scheduling.Facilities.Exceptions;
-using HospitalManagement.Domain.Scheduling.Facilities.ValueObjects;
 using HospitalManagement.Domain.Scheduling.Services;
 
 namespace HospitalManagement.Domain.Tests;
@@ -24,19 +23,23 @@ public sealed class SchedulingTests
     }
 
     [Fact]
-    public void OperatingHoursRejectOverlapAndExplicitClosureOverridesWeeklyHours()
+    public void AvailabilityUsesUtcDateAndTracksBooking()
     {
-        var day = new DateOnly(2026, 12, 15);
-        var interval = new LocalOperatingInterval(480, 1080);
-        var weekly = new[] { (day.DayOfWeek, interval) };
+        var start = new DateTimeOffset(2026, 12, 15, 1, 0, 0, TimeSpan.FromHours(5.5));
+        var facility = Guid.NewGuid();
+        var appointment = Guid.NewGuid();
+        var period = Availability.CreateSeeded(AvailabilityResourceType.Room, Guid.NewGuid(), facility, start);
 
-        Assert.Throws<FacilityDomainException>(() => new FacilityOperatingSchedule("Etc/UTC",
-            [.. weekly, (day.DayOfWeek, new LocalOperatingInterval(540, 600))], [], []));
-        Assert.Throws<FacilityDomainException>(() => new LocalOperatingInterval(1440, 1440));
-
-        var policy = new FacilityOperatingSchedule("Etc/UTC", weekly, [VisitType.Consultation], [new(day, [])]);
-        Assert.Empty(policy.HoursOn(day));
-        Assert.Equal(interval, Assert.Single(policy.HoursOn(day.AddDays(7))));
+        Assert.Equal(new DateOnly(2026, 12, 14), period.Date);
+        Assert.Equal(TimeSpan.Zero, period.Start.Offset);
+        Assert.Equal(facility, period.FacilityId);
+        Assert.True(period.IsSeeded);
+        period.Book(appointment);
+        Assert.Equal(appointment, period.BookedAppointmentId);
+        period.Release();
+        Assert.Null(period.BookedAppointmentId);
+        period.Reschedule(start.AddDays(1), start.AddDays(1).AddMinutes(30));
+        Assert.Equal(new DateOnly(2026, 12, 15), period.Date);
     }
 
     [Fact]

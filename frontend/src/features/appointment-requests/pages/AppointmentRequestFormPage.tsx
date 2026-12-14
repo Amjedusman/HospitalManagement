@@ -57,6 +57,7 @@ function RequestEditor({ accountId, requestId, initial }: {
       ? appointmentRequestService.saveDraft(accountId, requestId, input, signal)
       : appointmentRequestService.submit(accountId, requestId, input, accuracyConfirmed, signal),
     gcTime: 0,
+    retry: false,
     onSuccess: async (request, { mode, signal }) => {
       await queryClient.cancelQueries({ queryKey })
       await Promise.all([
@@ -72,29 +73,47 @@ function RequestEditor({ accountId, requestId, initial }: {
         state: { saved: mode === 'submit' ? 'submitted' : 'draft' },
       })
     },
+    onError: async (error, { mode, signal }) => {
+      if (mode === 'submit' && error.status === null && error.code === 'request_timeout' &&
+        !signal.aborted && accessTokenStore.getAccountId() === accountId) {
+        await queryClient.invalidateQueries({ queryKey: [...queryKey, 'list'], exact: true, refetchType: 'none' })
+      }
+    },
     onSettled: () => { pending.current = null },
   })
 
   useEffect(() => () => pending.current?.abort(), [])
 
-  return (
-    <AppointmentRequestForm
-      accountId={accountId}
-      initial={initial}
-      options={choices.data}
-      optionsPending={choices.isPending}
-      optionsFailed={choices.isError}
-      retryOptions={() => void choices.refetch()}
-      busy={mutation.isPending ? mutation.variables.mode : null}
-      error={mutation.error}
-      onWrite={(mode, input, accuracyConfirmed) => {
-        if (pending.current) return
+  const submissionTimedOut = mutation.variables?.mode === 'submit' &&
+    mutation.error?.status === null && mutation.error.code === 'request_timeout'
 
-        const controller = new AbortController()
-        pending.current = controller
-        mutation.mutate({ mode, input, accuracyConfirmed, signal: controller.signal })
-      }}
-    />
+  return (
+    <>
+      {submissionTimedOut && (
+        <p className={styles.error} role="alert">
+          We couldn’t confirm whether your request was saved. Check <Link to={appointmentRequestsPath}>
+            Appointment Requests
+          </Link> before submitting again.
+        </p>
+      )}
+      <AppointmentRequestForm
+        accountId={accountId}
+        initial={initial}
+        options={choices.data}
+        optionsPending={choices.isPending}
+        optionsFailed={choices.isError}
+        retryOptions={() => void choices.refetch()}
+        busy={mutation.isPending ? mutation.variables.mode : null}
+        error={submissionTimedOut ? null : mutation.error}
+        onWrite={(mode, input, accuracyConfirmed) => {
+          if (pending.current) return
+
+          const controller = new AbortController()
+          pending.current = controller
+          mutation.mutate({ mode, input, accuracyConfirmed, signal: controller.signal })
+        }}
+      />
+    </>
   )
 }
 

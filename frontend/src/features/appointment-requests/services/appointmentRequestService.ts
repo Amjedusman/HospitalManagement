@@ -122,6 +122,8 @@ export type PatientStage = 'Submitted' | 'UnderTriage' | 'Pending' | 'Appointmen
 export type TriageOutcome = 'Routine' | 'Soon' | 'ReferToClinicalStaff' | 'EmergencyReferral'
 
 export interface AppointmentRequestStatus extends AppointmentRequestLifecycle {
+  proposalPending?: boolean
+  proposalDiagnostic?: string | null
   triageMessage?: string | null
   triageOutcome?: TriageOutcome | null
   emergencyGuidance?: string | null
@@ -256,7 +258,7 @@ export const appointmentRequestService = {
     const response = await apiClient.post<AppointmentRequestLifecycle>(
       requestId ? endpoints.submitDraft(requestId) : endpoints.root,
       { ...payload(input), accuracyConfirmed },
-      config(accountId, signal),
+      { ...config(accountId, signal), timeout: 75_000 },
     )
     return response.data
   },

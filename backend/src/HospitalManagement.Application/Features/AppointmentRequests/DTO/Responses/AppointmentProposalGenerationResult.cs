@@ -10,7 +10,9 @@ public enum ProposalGenerationOutcome
     ConfigurationInvalid,
     ValidationFailed,
     PersistenceFailed,
-    Canceled
+    Canceled,
+    Contended,
+    Referred
 }
 
 public sealed record AppointmentProposalGenerationResult(

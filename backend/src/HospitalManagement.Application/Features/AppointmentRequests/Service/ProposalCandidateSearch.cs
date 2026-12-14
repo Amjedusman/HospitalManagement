@@ -3,13 +3,12 @@ using HospitalManagement.Application.Features.AppointmentRequests.DTO.Responses;
 using HospitalManagement.Application.Features.Scheduling.DTO.Requests;
 using HospitalManagement.Application.Features.Scheduling.DTO.Responses;
 using HospitalManagement.Application.Features.Scheduling.Interfaces;
-using HospitalManagement.Application.Features.Scheduling.Services;
+using HospitalManagement.Domain.AppointmentRequests.Enums;
 using HospitalManagement.Domain.AppointmentRequests.ValueObjects;
 using HospitalManagement.Domain.Appointments.ValueObjects;
 using HospitalManagement.Domain.PortalConfiguration.Rules;
 using HospitalManagement.Domain.Scheduling.Availability.Aggregates;
 using HospitalManagement.Domain.Scheduling.Availability.Enums;
-using HospitalManagement.Domain.Scheduling.Services;
 using HospitalManagement.Domain.Triage.Enums;
 
 namespace HospitalManagement.Application.Features.AppointmentRequests.Services;
@@ -17,7 +16,7 @@ namespace HospitalManagement.Application.Features.AppointmentRequests.Services;
 internal sealed class ProposalCandidateSearch(
     ISchedulingRepository repository,
     ISchedulingService scheduling,
-    IFacilityTimeZone timeZone,
+    ProposalArbitration arbitration,
     IPortalSettingsRepository portalSettings,
     AppointmentRequestOptions options,
     TimeProvider clock)
@@ -37,7 +36,7 @@ internal sealed class ProposalCandidateSearch(
         var (first, last) = PortalSchedulingRule.GetBookingWindow(settings.SchedulingRules, now);
         first = CeilingToMicrosecond(first > now ? first : now.AddTicks(1));
         last = FloorToMicrosecond(last);
-        if (band == UrgencyBand.Routine)
+        if (band is UrgencyBand.Routine or UrgencyBand.Soon)
         {
             if (preferences.EarliestDate is not { } earliest)
             {
@@ -50,7 +49,7 @@ internal sealed class ProposalCandidateSearch(
                 first = preferredStart;
             }
 
-            if (preferences.LatestDate is { } latest && latest != DateOnly.MaxValue)
+            if (band == UrgencyBand.Routine && preferences.LatestDate is { } latest && latest != DateOnly.MaxValue)
             {
                 var preferredEnd = UtcMidnight(latest.AddDays(1)).AddTicks(-TicksPerMicrosecond);
                 if (preferredEnd < last)
@@ -65,11 +64,9 @@ internal sealed class ProposalCandidateSearch(
             return NoCandidate();
         }
 
-        var startWindow = new AppointmentSchedule(first, last.AddTicks(TicksPerMicrosecond));
-        var coverageWindow = new AppointmentSchedule(first, last.Add(duration));
-        var (firstDate, lastDate) = SchedulingService.FacilityDates(coverageWindow);
+        var coverageWindow = new AppointmentSchedule(first, last.Add(duration).AddMinutes(30));
         requirements = AppointmentProposalPolicy.ApplyPreferences(requirements, preferences);
-        var facilities = await repository.ListProvisionedFacilitiesAsync(cancellationToken);
+        var facilities = await repository.ListFacilitiesAsync(cancellationToken);
         SchedulingCandidate? best = null;
         ProposalSearchResult? undiscovered = null;
         foreach (var facility in facilities)
@@ -77,19 +74,6 @@ internal sealed class ProposalCandidateSearch(
             var facilityId = facility.Id;
             if (requirements.DoctorDepartment is not null && facilityId != requirements.RequiredFacilityId)
                 continue;
-
-            var policy = await repository.ReadFacilityScheduleAsync(facilityId, firstDate, lastDate, cancellationToken);
-            if (policy is null || timeZone.FindCanonicalId(policy.TimeZoneId) is null)
-            {
-                undiscovered = new(null, ProposalGenerationOutcome.ConfigurationInvalid, "facility_policy_unavailable");
-                continue;
-            }
-
-            var openings = timeZone.FindOpeningBoundaries(policy, startWindow);
-            if (openings.Count == 0)
-            {
-                continue;
-            }
 
             var assigned = await repository.FindFacilityResourcesAsync(
                 facilityId, requirements.RequiresNurse, requirements.RequiresRoom, cancellationToken,
@@ -113,23 +97,13 @@ internal sealed class ProposalCandidateSearch(
                 continue;
             }
 
-            var availableResources = new FacilitySchedulingResources(
-                PresentIds(doctors), PresentIds(nurses), PresentIds(rooms));
-            var occupancy = await repository.ReadOccupiedIntervalsAsync(patientId, availableResources, coverageWindow, cancellationToken);
-
             foreach (var doctor in doctors)
             foreach (var nurse in nurses)
             foreach (var room in rooms)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var resources = new SchedulingResources(patientId, facilityId, doctor.Id!.Value, nurse.Id, room.Id);
-                var starts = new SortedSet<DateTimeOffset>(openings);
-                starts.UnionWith(doctor.Boundaries);
-                starts.UnionWith(nurse.Boundaries);
-                starts.UnionWith(room.Boundaries);
-                starts.UnionWith(occupancy.Where(item => Occupies(item, resources)).Select(item => item.Interval.End));
-
-                foreach (var start in starts)
+                foreach (var start in doctor.Starts)
                 {
                     if (start < first || start > last)
                     {
@@ -140,7 +114,7 @@ internal sealed class ProposalCandidateSearch(
                     var candidate = new SchedulingCandidate(resources, new AppointmentSchedule(start, end), requirements);
                     if (best is not null && Compare(candidate, best, preferences, band) >= 0)
                     {
-                        break;
+                        continue;
                     }
 
                     if (!doctor.Covers(start, end) || !nurse.Covers(start, end) || !room.Covers(start, end))
@@ -149,10 +123,9 @@ internal sealed class ProposalCandidateSearch(
                     }
 
                     var validation = await scheduling.ValidateAsync(candidate, now, cancellationToken);
-                    if (validation.IsSchedulable)
+                    if (validation.IsSchedulable && !await arbitration.IsOutrankedAsync(candidate, band, now, cancellationToken))
                     {
                         best = candidate;
-                        break;
                     }
 
                     if (validation.Failure == SchedulingFailure.ConfigurationUnavailable)
@@ -188,22 +161,25 @@ internal sealed class ProposalCandidateSearch(
         return available;
     }
 
-    private static Guid[] PresentIds(IEnumerable<ResourceWindows> windows) =>
-        windows.Where(window => window.Id.HasValue).Select(window => window.Id!.Value).ToArray();
-
-    private static bool Occupies(OccupiedSchedulingInterval item, SchedulingResources resources) =>
-        item.PatientId == resources.PatientId || item.DoctorId == resources.DoctorId ||
-        (resources.NurseId.HasValue && item.NurseId == resources.NurseId) ||
-        (resources.RoomId.HasValue && item.RoomId == resources.RoomId);
-
     internal static int Compare(SchedulingCandidate left, SchedulingCandidate right,
         AppointmentPreferences preferences, UrgencyBand band)
     {
         var byTime = left.Schedule.Start.CompareTo(right.Schedule.Start);
+        if (band != UrgencyBand.Urgent)
+        {
+            var day = left.Schedule.Start.UtcDateTime.Date.CompareTo(right.Schedule.Start.UtcDateTime.Date);
+            if (day != 0) return day;
+            var period = PeriodRank(left.Schedule.Start, preferences.PreferredTimeOfDay)
+                .CompareTo(PeriodRank(right.Schedule.Start, preferences.PreferredTimeOfDay));
+            if (period != 0) return period;
+        }
         var byPreferences = CountMatches(right.Resources, preferences).CompareTo(CountMatches(left.Resources, preferences));
-        var rank = band == UrgencyBand.Routine
-            ? (byPreferences != 0 ? byPreferences : byTime)
-            : (byTime != 0 ? byTime : byPreferences);
+        var rank = band switch
+        {
+            UrgencyBand.Routine => byPreferences != 0 ? byPreferences : byTime,
+            UrgencyBand.Soon => byTime != 0 ? byTime : byPreferences,
+            _ => byTime
+        };
         if (rank != 0)
         {
             return rank;
@@ -211,6 +187,14 @@ internal sealed class ProposalCandidateSearch(
 
         return (left.Resources.FacilityId, left.Resources.DoctorId, left.Resources.NurseId, left.Resources.RoomId)
             .CompareTo((right.Resources.FacilityId, right.Resources.DoctorId, right.Resources.NurseId, right.Resources.RoomId));
+    }
+
+    private static int PeriodRank(DateTimeOffset start, PreferredTimeOfDay preferred)
+    {
+        var time = start.UtcDateTime.TimeOfDay;
+        var period = time < TimeSpan.FromHours(12) ? PreferredTimeOfDay.Morning :
+            time < TimeSpan.FromMinutes(1050) ? PreferredTimeOfDay.Afternoon : PreferredTimeOfDay.Evening;
+        return preferred == PreferredTimeOfDay.Any || preferred == period ? 0 : 1;
     }
 
     private static int CountMatches(SchedulingResources resources, AppointmentPreferences preferences) =>
@@ -235,13 +219,21 @@ internal sealed class ProposalCandidateSearch(
         public static ResourceWindows Unneeded { get; } = new(null, []);
         public Guid? Id { get; } = id;
 
-        public IEnumerable<DateTimeOffset> Boundaries => periods.Select(period =>
-            period.Status == AvailabilityStatus.Available ? period.Start : period.End);
+        public IEnumerable<DateTimeOffset> Starts => periods.Where(period =>
+            period.Status == AvailabilityStatus.Available && period.End - period.Start == TimeSpan.FromMinutes(30))
+            .Select(period => period.Start).Distinct();
 
-        public bool Covers(DateTimeOffset start, DateTimeOffset end) => Id is null ||
-            SchedulingConflictPolicy.Covers(
-                periods.Where(period => period.Status == AvailabilityStatus.Available).Select(period => (period.Start, period.End)),
-                start, end);
+        public bool Covers(DateTimeOffset start, DateTimeOffset end)
+        {
+            if (Id is null) return true;
+            for (var cursor = start; cursor < end; cursor = cursor.AddMinutes(30))
+            {
+                var next = cursor.AddMinutes(30);
+                if (!periods.Any(period => period.Status == AvailabilityStatus.Available &&
+                    period.Start == cursor && period.End == next)) return false;
+            }
+            return true;
+        }
     }
 }
 

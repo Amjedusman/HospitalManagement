@@ -6,9 +6,9 @@ using HospitalManagement.Application.Features.Scheduling.Interfaces;
 using HospitalManagement.Domain.Appointments.ValueObjects;
 using HospitalManagement.Domain.Scheduling.Availability.Aggregates;
 using HospitalManagement.Domain.Scheduling.Availability.Enums;
-using HospitalManagement.Domain.Scheduling.Facilities.Aggregates;
 using HospitalManagement.Domain.Scheduling.Facilities.Entities;
-using HospitalManagement.Domain.Scheduling.Facilities.ValueObjects;
+using HospitalManagement.Application.Features.AppointmentRequests;
+using HospitalManagement.Application.Features.Scheduling.DTO.Responses;
 using HospitalManagement.Domain.Scheduling.Services;
 
 namespace HospitalManagement.Application.Features.Scheduling.Services;
@@ -16,9 +16,97 @@ namespace HospitalManagement.Application.Features.Scheduling.Services;
 internal sealed class SchedulingProvisioningService(
     ISchedulingRepository repository,
     IUnitOfWork unitOfWork,
-    IFacilityTimeZone timeZone,
+    IPortalSettingsRepository portalSettings,
+    AppointmentRequestOptions options,
     TimeProvider clock) : ISchedulingProvisioningService
 {
+    public async Task<FacilityDetails?> FindFacilityAsync(Guid id, CancellationToken ct)
+    {
+        var facility = await repository.FindFacilityForProvisioningAsync(id, ct);
+        return facility is null ? null : new(facility.Id, facility.Name, facility.Address.City,
+            facility.Address.Country, facility.TimeZoneId);
+    }
+
+    public async Task<IReadOnlyList<FacilityDoctor>?> ListDoctorsAsync(Guid id, CancellationToken ct) =>
+        await repository.FacilityExistsAsync(id, ct) ? await repository.ListFacilityDoctorsAsync(id, ct) : null;
+
+    public async Task<IReadOnlyList<FacilityNurse>?> ListNursesAsync(Guid id, CancellationToken ct) =>
+        await repository.FacilityExistsAsync(id, ct) ? await repository.ListFacilityNursesAsync(id, ct) : null;
+
+    public async Task<IReadOnlyList<FacilityRoom>?> ListRoomsAsync(Guid id, CancellationToken ct) =>
+        await repository.FacilityExistsAsync(id, ct) ? await repository.ListFacilityRoomsAsync(id, ct) : null;
+
+    public async Task<SeedAvailabilityResult?> SeedAsync(Guid id, CancellationToken ct)
+    {
+        var first = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var settings = options.PortalSettingsId is { } settingsId ? await portalSettings.FindByIdAsync(settingsId, ct) : null;
+        var days = settings?.SchedulingRules.MaxAdvanceBookingDays;
+        if (days is not (>= 1 and <= 365))
+            throw new SchedulingProvisioningException("The configured booking horizon is unavailable.");
+
+        var last = first.AddDays(days.GetValueOrDefault() - 1);
+        var horizon = new AppointmentSchedule(UtcStart(first), UtcStart(last.AddDays(1)));
+        await unitOfWork.BeginTransactionAsync(ct);
+        var committed = false;
+        try
+        {
+            await repository.AcquireProvisioningLocksAsync([id], [], ct);
+            if (!await repository.FacilityExistsAsync(id, ct)) return null;
+
+            var resources = await repository.FindFacilityResourcesAsync(id, true, true, ct);
+            var keys = resources.DoctorIds.Select(key => (AvailabilityResourceType.Doctor, key))
+                .Concat(resources.NurseIds.Select(key => (AvailabilityResourceType.Nurse, key)))
+                .Concat(resources.RoomIds.Select(key => (AvailabilityResourceType.Room, key))).ToArray();
+            await repository.AcquireProvisioningLocksAsync([], keys, ct);
+
+            var occupied = await repository.ReadOccupiedIntervalsAsync(Guid.Empty, resources, horizon, ct);
+            var created = 0;
+            var skipped = 0;
+            foreach (var (type, resourceId) in keys)
+            {
+                var periods = await repository.ReadAvailabilityAsync(id, type, resourceId, horizon, ct);
+                var conflicts = occupied.Where(row => type switch
+                {
+                    AvailabilityResourceType.Doctor => row.DoctorId == resourceId,
+                    AvailabilityResourceType.Nurse => row.NurseId == resourceId,
+                    _ => row.RoomId == resourceId
+                }).ToArray();
+
+                for (var date = first; date <= last; date = date.AddDays(1))
+                {
+                    if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
+
+                    for (var minute = 510; minute < 1050; minute += 30)
+                    {
+                        if (minute is >= 720 and < 780) continue;
+                        var start = UtcStart(date).AddMinutes(minute);
+                        var end = start.AddMinutes(30);
+                        if (periods.Any(row => row.Start < end && start < row.End) ||
+                            conflicts.Any(row => row.Interval.Start < end && start < row.Interval.End))
+                        {
+                            skipped++;
+                            continue;
+                        }
+
+                        repository.AddAvailability(Availability.CreateSeeded(type, resourceId, id, start));
+                        created++;
+                    }
+                }
+            }
+
+            await unitOfWork.SaveChangesAsync(ct);
+            await unitOfWork.CommitTransactionAsync(ct);
+            committed = true;
+            return new(id, first, last, resources.DoctorIds.Count, resources.NurseIds.Count, resources.RoomIds.Count, created, skipped);
+        }
+        finally
+        {
+            if (!committed) await unitOfWork.RollbackTransactionAsync(CancellationToken.None);
+        }
+    }
+
+    private static DateTimeOffset UtcStart(DateOnly date) => new(date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+
     public async Task ImportAsync(SchedulingProvisioningInput input, CancellationToken cancellationToken)
     {
         RejectIf(input.Facilities.Count == 0 ||
@@ -47,16 +135,6 @@ internal sealed class SchedulingProvisioningService(
 
             foreach (var changes in additions)
             {
-                if (changes.NewPolicy is { } policy)
-                {
-                    repository.AddWeeklyPolicy(changes.Facility, policy);
-                }
-
-                foreach (var dateOverride in changes.Overrides)
-                {
-                    repository.AddOverride(changes.Facility.Id, dateOverride);
-                }
-
                 foreach (var assignment in changes.Doctors)
                 {
                     repository.AddDoctorAssignment(assignment);
@@ -88,25 +166,6 @@ internal sealed class SchedulingProvisioningService(
 
     private FacilityBatch Prepare(FacilityProvisioningInput input)
     {
-        var overrides = (input.Overrides ?? []).Select(item => new FacilityOperatingHoursOverride(item.Date,
-            item.Intervals.Select(interval => new LocalOperatingInterval(interval.StartMinute, interval.EndMinute)))).ToArray();
-        RejectIf(overrides.Select(item => item.Date).Distinct().Count() != overrides.Length,
-            "Only one override is allowed for each facility date.");
-
-        FacilityOperatingSchedule? policy = null;
-        if (input.TimeZoneId is not null || input.WeeklyHours is not null || input.SupportedVisitTypes is not null)
-        {
-            var zone = timeZone.FindCanonicalId(input.TimeZoneId);
-            if (zone is null || input.WeeklyHours is null || input.SupportedVisitTypes is null)
-            {
-                throw new SchedulingProvisioningException("Supply a recognized IANA zone, weekly hours, and supported visit types together.");
-            }
-
-            policy = new FacilityOperatingSchedule(zone,
-                input.WeeklyHours.Select(item => (item.Day, new LocalOperatingInterval(item.StartMinute, item.EndMinute))),
-                input.SupportedVisitTypes, overrides);
-        }
-
         var doctors = (input.DoctorIds ?? []).Distinct().ToArray();
         var nurses = (input.NurseIds ?? []).Distinct().ToArray();
         RejectIf(doctors.Contains(Guid.Empty) || nurses.Contains(Guid.Empty), "Clinician identifiers cannot be empty.");
@@ -128,7 +187,7 @@ internal sealed class SchedulingProvisioningService(
             }
         }
 
-        return new(input.FacilityId, policy, overrides, doctors, nurses, periods);
+        return new(input.FacilityId, doctors, nurses, periods);
     }
 
     private static Availability PreparePeriod(Guid facilityId, AvailabilityInput input)
@@ -159,62 +218,8 @@ internal sealed class SchedulingProvisioningService(
 
     private async Task<FacilityAdditions> ValidateFacilityAsync(FacilityBatch batch, CancellationToken cancellationToken)
     {
-        var facility = await repository.FindFacilityForProvisioningAsync(batch.Id, cancellationToken)
-            ?? throw new SchedulingProvisioningException($"Facility {batch.Id} does not exist.");
-        var existingPolicy = await repository.ReadFacilityScheduleAsync(
-            batch.Id, DateOnly.MinValue, DateOnly.MinValue, cancellationToken);
-        if (existingPolicy is not null && batch.Policy is not null)
-        {
-            RejectIf(!existingPolicy.HasSameWeeklyPolicy(batch.Policy),
-                $"The import cannot replace the operating policy for facility {batch.Id}.");
-        }
-
-        var newPolicy = existingPolicy is null ? batch.Policy : null;
-        var effectivePolicy = existingPolicy ?? batch.Policy
-            ?? throw new SchedulingProvisioningException($"Facility {batch.Id} requires an operating policy.");
-        var additions = new FacilityAdditions(facility, newPolicy, [], [], [], []);
-        var overridesByDate = batch.Overrides.ToDictionary(item => item.Date);
-        foreach (var dateOverride in batch.Overrides)
-        {
-            var previous = await repository.ReadOverrideAsync(batch.Id, dateOverride.Date, cancellationToken);
-            if (previous is null)
-            {
-                additions.Overrides.Add(dateOverride);
-            }
-            else
-            {
-                RejectIf(!previous.Intervals.SequenceEqual(dateOverride.Intervals),
-                    $"The import cannot replace the override on {dateOverride.Date:yyyy-MM-dd} for facility {batch.Id}.");
-            }
-        }
-
-        if (newPolicy is not null || additions.Overrides.Count != 0)
-        {
-            foreach (var appointment in await repository.ReadActiveFacilityAppointmentsAsync(
-                batch.Id, clock.GetUtcNow(), cancellationToken))
-            {
-                var (first, last) = SchedulingService.FacilityDates(appointment);
-                var relevantOverrides = new List<FacilityOperatingHoursOverride>();
-                for (var day = first.DayNumber; day <= last.DayNumber; day++)
-                {
-                    var date = DateOnly.FromDayNumber(day);
-                    var dateOverride = overridesByDate.GetValueOrDefault(date) ??
-                        await repository.ReadOverrideAsync(batch.Id, date, cancellationToken);
-                    if (dateOverride is not null)
-                    {
-                        relevantOverrides.Add(dateOverride);
-                    }
-                }
-
-                var proposedPolicy = new FacilityOperatingSchedule(effectivePolicy.TimeZoneId, effectivePolicy.WeeklyHours,
-                    effectivePolicy.SupportedVisitTypes, relevantOverrides);
-                if (newPolicy is not null || additions.Overrides.Any(item => item.Date >= first && item.Date <= last))
-                {
-                    RejectIf(!timeZone.IsOpen(proposedPolicy, appointment),
-                        $"Operating hours would leave an active appointment outside opening hours at facility {batch.Id}.");
-                }
-            }
-        }
+        RejectIf(!await repository.FacilityExistsAsync(batch.Id, cancellationToken), $"Facility {batch.Id} does not exist.");
+        var additions = new FacilityAdditions([], [], []);
 
         foreach (var id in batch.DoctorIds)
         {
@@ -295,10 +300,7 @@ internal sealed class SchedulingProvisioningService(
         }
     }
 
-    private sealed record FacilityBatch(Guid Id, FacilityOperatingSchedule? Policy,
-        FacilityOperatingHoursOverride[] Overrides, Guid[] DoctorIds, Guid[] NurseIds, Availability[] Periods);
-
-    private sealed record FacilityAdditions(Facility Facility, FacilityOperatingSchedule? NewPolicy,
-        List<FacilityOperatingHoursOverride> Overrides, List<DoctorFacilityAssignment> Doctors,
+    private sealed record FacilityBatch(Guid Id, Guid[] DoctorIds, Guid[] NurseIds, Availability[] Periods);
+    private sealed record FacilityAdditions(List<DoctorFacilityAssignment> Doctors,
         List<NurseFacilityAssignment> Nurses, List<Availability> Periods);
 }
