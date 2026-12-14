@@ -1,0 +1,51 @@
+@use '../../../styles/abstracts/variables' as theme;
+
+.dashboard {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 70rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+
+  h1 {
+    font-size: clamp(1.65rem, 4vw, 2.25rem);
+  }
+
+  p {
+    margin-top: 0.45rem;
+    color: theme.$color-text-secondary;
+  }
+}
+
+.cards {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+
+  a {
+    padding: 1.25rem;
+    border: 1px solid theme.$color-border;
+    border-radius: theme.$radius-lg;
+    background: theme.$color-surface;
+    box-shadow: theme.$shadow-sm;
+    color: theme.$color-text-primary;
+    text-decoration: none;
+
+    &:hover {
+      border-color: theme.$color-primary;
+    }
+
+    &:focus-visible {
+      outline: 3px solid theme.$color-primary;
+      outline-offset: 3px;
+    }
+  }
+
+  a.primary {
+    border-color: theme.$color-primary-dark;
+    background: theme.$color-primary-dark;
+    color: white;
+
+    p { color: inherit; }
+  }
+}

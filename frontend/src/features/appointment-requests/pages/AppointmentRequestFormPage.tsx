@@ -25,6 +25,7 @@ const emptyDraft: AppointmentRequestInput = {
   },
   appointmentPreferences: {
     earliestDate: null, latestDate: null, preferredTimeOfDay: 'Any', preferredDoctorId: null, preferredFacilityId: null,
+    department: null,
   },
   triageConsentGranted: false,
 }
@@ -122,10 +123,22 @@ function ExistingDraft({ accountId, requestId }: { accountId: string; requestId:
   const initial: AppointmentRequestInput = {
     visitDetails: draft.data.visitDetails,
     clinicalContext: draft.data.clinicalContext,
-    appointmentPreferences: draft.data.appointmentPreferences,
+    appointmentPreferences: {
+      earliestDate: draft.data.appointmentPreferences.earliestDate,
+      latestDate: draft.data.appointmentPreferences.latestDate,
+      preferredTimeOfDay: draft.data.appointmentPreferences.preferredTimeOfDay,
+      preferredFacilityId: draft.data.appointmentPreferences.preferredFacilityId,
+      department: draft.data.appointmentPreferences.department,
+      preferredDoctorId: draft.data.appointmentPreferences.department && draft.data.appointmentPreferences.preferredFacilityId
+        ? draft.data.appointmentPreferences.preferredDoctorId : null,
+    },
     triageConsentGranted: draft.data.triageConsentGranted,
   }
-  return <RequestEditor accountId={accountId} requestId={requestId} initial={initial} />
+  return <>
+    {draft.data.appointmentPreferences.preferredDoctorId && !initial.appointmentPreferences.preferredDoctorId &&
+      <p role="status">Choose a facility and department to select a preferred doctor for this draft.</p>}
+    <RequestEditor accountId={accountId} requestId={requestId} initial={initial} />
+  </>
 }
 
 export default function AppointmentRequestFormPage() {

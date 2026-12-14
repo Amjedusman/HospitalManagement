@@ -7,7 +7,6 @@ import { useAppointmentRequestStatus } from '../hooks/useAppointmentRequestStatu
 import {
   allergyText, pregnancyStatuses, selectionText, appointmentRequestService, appointmentRequestsKey, appointmentRequestsPath,
   useAppointmentAccountId, visitTypes, type AppointmentRequestDetails,
-  type PreferenceOptions,
 } from '../services/appointmentRequestService'
 import styles from '../AppointmentRequests.module.scss'
 
@@ -22,14 +21,6 @@ function RequestDetail({ accountId, requestId }: { accountId: string; requestId:
   })
   const current = useAppointmentRequestStatus(accountId, requestId, detail.isSuccess)
   const statusDenied = current.error?.status === 401 || current.error?.status === 403 || current.error?.status === 404
-  const selected = detail.data?.appointmentPreferences
-  const options = useQuery<PreferenceOptions, ApiError>({
-    queryKey: [...key, 'options'],
-    queryFn: ({ signal }) => appointmentRequestService.options(accountId, signal),
-    enabled: !statusDenied && !!(selected?.preferredDoctorId || selected?.preferredFacilityId),
-    gcTime: 0,
-    retry: false,
-  })
 
   if (detail.isPending) return <p role="status">Loading request…</p>
   if (detail.isError) {
@@ -95,12 +86,11 @@ function RequestDetail({ accountId, requestId }: { accountId: string; requestId:
           <div><dt>Earliest date</dt><dd>{appointmentPreferences.earliestDate ?? 'Not set'}</dd></div>
           <div><dt>Latest date</dt><dd>{appointmentPreferences.latestDate ?? 'Not set'}</dd></div>
           <div><dt>Time of day</dt><dd>{appointmentPreferences.preferredTimeOfDay}</dd></div>
-          <div><dt>Preferred doctor</dt><dd>{options.data?.doctors.find((doctor) =>
-            doctor.id === appointmentPreferences.preferredDoctorId)?.name ??
+          <div><dt>Preferred doctor</dt><dd>{appointmentPreferences.preferredDoctorName ??
             (appointmentPreferences.preferredDoctorId ? 'Previously selected doctor' : 'No preference')}</dd></div>
-          <div><dt>Preferred facility</dt><dd>{options.data?.facilities.find((facility) =>
-            facility.id === appointmentPreferences.preferredFacilityId)?.name ??
+          <div><dt>Facility</dt><dd>{appointmentPreferences.preferredFacilityName ??
             (appointmentPreferences.preferredFacilityId ? 'Previously selected facility' : 'No preference')}</dd></div>
+          <div><dt>Department</dt><dd>{appointmentPreferences.department ?? 'Not set'}</dd></div>
           <div><dt>Automated triage consent</dt><dd>{detail.data.triageConsentGranted ? 'Granted' : 'Not granted'}</dd></div>
         </dl>
       </section>

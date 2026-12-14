@@ -175,4 +175,26 @@
   .userManagementLayout .sidebarNav a {
     overflow-wrap: anywhere;
   }
+
+  .patientLayout {
+    flex-direction: column;
+
+    .dashboardSidebar {
+      width: 100%;
+    }
+
+    .sidebarBrand {
+      margin-bottom: 0.5rem;
+      font-size: 1rem;
+    }
+
+    .sidebarNav {
+      flex-direction: row;
+      flex-wrap: wrap;
+    }
+
+    .sidebarNav a {
+      padding: 0.5rem;
+    }
+  }
 }

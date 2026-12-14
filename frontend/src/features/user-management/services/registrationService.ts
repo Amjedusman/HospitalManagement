@@ -18,8 +18,8 @@ export interface PatientRegistration {
 
 export type Registration =
   | { kind: 'Patient'; input: PatientRegistration }
-  | { kind: 'Doctor'; input: { account: Account; doctor: Name & { department: string } } }
-  | { kind: 'Nurse'; input: { account: Account; nurse: Name } }
+  | { kind: 'Doctor'; input: { account: Account; doctor: Name & { department: string; facilityIds: string[] } } }
+  | { kind: 'Nurse'; input: { account: Account; nurse: Name & { facilityIds: string[] } } }
   | { kind: 'StaffMember'; input: { account: Account; staffMember: Name & { staffRole: StaffRole } } }
   | { kind: 'Administrator'; input: { account: Account; administrator: Name } }
 
@@ -42,4 +42,9 @@ export async function registerUser(accountId: string, registration: Registration
       await apiClient.post(API_ENDPOINTS.administrators.register, registration.input, config)
       break
   }
+}
+
+export async function listRegistrationFacilities(accountId: string, signal: AbortSignal) {
+  const config: AccountScopedRequestConfig = { expectedAccountId: accountId, signal }
+  return (await apiClient.get<{ id: string; name: string }[]>(API_ENDPOINTS.administrators.facilities, config)).data
 }

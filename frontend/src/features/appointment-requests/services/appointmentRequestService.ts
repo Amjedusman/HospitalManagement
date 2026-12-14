@@ -69,6 +69,7 @@ export interface AppointmentRequestInput {
     preferredTimeOfDay: typeof preferredTimes[number]
     preferredDoctorId: string | null
     preferredFacilityId: string | null
+    department: string | null
   }
   triageConsentGranted: boolean
 }
@@ -168,7 +169,12 @@ interface ProposalResponse {
   confirmedAt: string | null
 }
 
-export interface AppointmentRequestDetails extends AppointmentRequestInput, AppointmentRequestLifecycle {}
+export interface AppointmentRequestDetails extends AppointmentRequestInput, AppointmentRequestLifecycle {
+  appointmentPreferences: AppointmentRequestInput['appointmentPreferences'] & {
+    preferredDoctorName: string | null
+    preferredFacilityName: string | null
+  }
+}
 
 export interface AppointmentRequestSummary extends Omit<AppointmentRequestLifecycle, 'createdAt'> {
   reasonForVisit: string
@@ -180,8 +186,14 @@ export interface PreferenceOption {
 }
 
 export interface PreferenceOptions {
-  doctors: PreferenceOption[]
   facilities: PreferenceOption[]
+}
+
+export interface DoctorOption {
+  id: string
+  firstName: string
+  lastName: string
+  department: string
 }
 
 export function useAppointmentAccountId() {
@@ -222,6 +234,11 @@ export const appointmentRequestService = {
   async options(accountId: string, signal: AbortSignal) {
     const response = await apiClient.get<PreferenceOptions>(endpoints.options, config(accountId, signal))
     return response.data
+  },
+  async doctorOptions(accountId: string, facilityId: string, department: string, signal: AbortSignal) {
+    return (await apiClient.get<DoctorOption[]>(endpoints.doctorOptions, {
+      ...config(accountId, signal), params: { facilityId, department },
+    })).data
   },
   async catalogue(accountId: string, category: CatalogueCategory, q: string, page: number, signal: AbortSignal) {
     const response = await apiClient.get<CataloguePage>(endpoints.catalogues, {

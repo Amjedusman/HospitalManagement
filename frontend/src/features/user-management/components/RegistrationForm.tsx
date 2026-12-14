@@ -1,11 +1,12 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { userDirectoryKey } from '@/features/administrators/services/userDirectoryService'
 import { staffRoles, type DirectoryRole } from '@/features/administrators/userCategories'
 import { accessTokenStore } from '@/features/auth/services/accessTokenStore'
 import { patientDirectoryKey } from '@/features/staff-members/services/patientDirectoryService'
 import type { ApiError } from '@/services/api/apiClient'
-import { registerUser, type PatientRegistration, type Registration } from '../services/registrationService'
+import { departments } from '@/shared/constants/departments'
+import { listRegistrationFacilities, registerUser, type PatientRegistration, type Registration } from '../services/registrationService'
 import styles from '../UserManagement.module.scss'
 
 export default function RegistrationForm({ accountId, role, label }: {
@@ -14,6 +15,14 @@ export default function RegistrationForm({ accountId, role, label }: {
   const queryClient = useQueryClient()
   const submitting = useRef(false)
   const [validation, setValidation] = useState<string | null>(null)
+  const needsFacilities = role === 'Doctor' || role === 'Nurse'
+  const facilities = useQuery({
+    queryKey: ['registration-facilities', accountId],
+    queryFn: ({ signal }) => listRegistrationFacilities(accountId, signal),
+    enabled: needsFacilities && !!accountId,
+    retry: false,
+  })
+  const facilityOptions = facilities.isError ? undefined : facilities.data
   const mutation = useMutation<void, ApiError, Registration>({
     mutationFn: (request) => registerUser(accountId, request),
     retry: false,
@@ -29,6 +38,11 @@ export default function RegistrationForm({ accountId, role, label }: {
     const read = (name: string) => String(fields.get(name) ?? '').trim()
     const account = { email: read('email'), password: String(fields.get('password') ?? '') }
     const name = { firstName: read('firstName'), lastName: read('lastName') }
+    const facilityIds = fields.getAll('facilityId').map(String)
+    if (needsFacilities && (!facilityIds.length || facilityIds.some((id) => !facilityOptions?.some((option) => option.id === id)))) {
+      setValidation('Select at least one available facility.')
+      return
+    }
     let request: Registration
     switch (role) {
       case 'Patient': {
@@ -58,10 +72,10 @@ export default function RegistrationForm({ accountId, role, label }: {
         break
       }
       case 'Doctor':
-        request = { kind: 'Doctor', input: { account, doctor: { ...name, department: read('department') } } }
+        request = { kind: 'Doctor', input: { account, doctor: { ...name, department: read('department'), facilityIds } } }
         break
       case 'Nurse':
-        request = { kind: 'Nurse', input: { account, nurse: name } }
+        request = { kind: 'Nurse', input: { account, nurse: { ...name, facilityIds } } }
         break
       case 'StaffMember': {
         const choice = staffRoles.find((option) => option.value === read('staffRole'))
@@ -109,7 +123,12 @@ export default function RegistrationForm({ accountId, role, label }: {
           <label>Last name *<input name="lastName" required maxLength={100} /></label>
           <label>Account email *<input name="email" type="email" required maxLength={254} autoComplete="off" /></label>
           <label>Password *<input name="password" type="password" required autoComplete="new-password" /></label>
-          {role === 'Doctor' && <label>Department *<input name="department" required maxLength={100} /></label>}
+          {role === 'Doctor' && <label>Department *
+            <select name="department" required defaultValue="">
+              <option value="" disabled>Select department</option>
+              {departments.map((department) => <option key={department}>{department}</option>)}
+            </select>
+          </label>}
           {role === 'StaffMember' && <label>Staff role *
             <select name="staffRole" required defaultValue="">
               <option value="" disabled>Select staff role</option>
@@ -139,7 +158,20 @@ export default function RegistrationForm({ accountId, role, label }: {
           </details>
         </>}
       </fieldset>
-      <button className={styles.primary} disabled={mutation.isPending} type="submit">
+      {needsFacilities && <fieldset disabled={mutation.isPending} className={styles.facilities}>
+        <legend>Facilities *</legend>
+        {facilities.isPending && <p role="status">Loading facilities…</p>}
+        {facilities.isError && <div role="alert">
+          <p>Facilities could not be loaded.</p>
+          <button type="button" className={styles.secondary} onClick={() => void facilities.refetch()}>Retry</button>
+        </div>}
+        {facilityOptions?.length === 0 && <p role="status">No facilities have been provisioned.</p>}
+        {facilityOptions?.map((facility) => <label key={facility.id}>
+          <input type="checkbox" name="facilityId" value={facility.id} />
+          {facility.name}
+        </label>)}
+      </fieldset>}
+      <button className={styles.primary} disabled={mutation.isPending || (needsFacilities && !facilityOptions?.length)} type="submit">
         {mutation.isPending ? 'Registering…' : 'Register ' + label.toLowerCase()}
       </button>
     </form>

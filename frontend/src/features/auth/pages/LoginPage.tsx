@@ -1,10 +1,8 @@
 
-import { useEffect } from 'react'
 import {
   Link,
   Navigate,
   useLocation,
-  useNavigate,
 } from 'react-router-dom'
 
 import { useAuth } from '@/features/auth/hooks/useAuth'
@@ -23,26 +21,19 @@ export default function LoginPage() {
     clearError,
   } = useLogin()
 
-  const navigate = useNavigate()
   const location = useLocation()
 
-  const from = location.state?.from?.pathname as string | undefined
-
-  useEffect(() => {
-    if (isAuthenticated && user) {
-      navigate(
-        from || getDashboardPath(user.role),
-        { replace: true },
-      )
-    }
-  }, [isAuthenticated, user, navigate, from])
+  const from = (location.state as { from?: { pathname: string; search?: string; hash?: string } } | null)?.from
+  const pathname = from?.pathname
+  const returnLocation = typeof pathname === 'string' && pathname.startsWith('/') &&
+    !pathname.startsWith('//') && !pathname.startsWith('/\\') ? from : undefined
 
   if (isLoading) {
     return <p>Checking your session...</p>
   }
 
   if (isAuthenticated) {
-    return <Navigate to={from || (user ? getDashboardPath(user.role) : '/')} replace />
+    return <Navigate to={returnLocation ?? (user ? getDashboardPath(user.role) : '/')} replace />
   }
 
   const handleLogin = async (email: string, password: string) => {

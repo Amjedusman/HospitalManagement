@@ -113,6 +113,24 @@
   legend { font-weight: 700; margin-bottom: .75rem; }
 }
 
+.facilities {
+  display: grid;
+  gap: 0.5rem;
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    overflow-wrap: anywhere;
+  }
+
+  input[type='checkbox'] {
+    width: 1rem;
+    min-height: 1rem;
+    flex-shrink: 0;
+  }
+}
+
 .optional { margin-top: 1rem; }
 .optional summary { cursor: pointer; color: theme.$color-primary-dark; font-weight: 600; }
 .optional .fields { margin-top: .75rem; }

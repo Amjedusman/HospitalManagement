@@ -4,13 +4,19 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/features/auth/hooks/useAuth'
 import { getDashboardPath } from '@/features/auth/utils/getDashboardPath'
 import { userCategories } from '@/features/administrators/userCategories'
+import { appointmentRequestsPath } from '@/features/appointment-requests/services/appointmentRequestService'
 
 import styles from './layouts.module.scss'
 
 export default function DashboardLayout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
-  const showsUserManagement = user?.role === 'Administrator' || user?.role === 'StaffMember'
+  const hasExpandedNavigation = ['Administrator', 'StaffMember', 'Patient'].includes(user?.role ?? '')
+  const layoutClass = [
+    styles.dashboardLayout,
+    hasExpandedNavigation && styles.userManagementLayout,
+    user?.role === 'Patient' && styles.patientLayout,
+  ].filter(Boolean).join(' ')
 
   const handleLogout = async () => {
     try {
@@ -21,18 +27,21 @@ export default function DashboardLayout() {
   }
 
   return (
-    <div className={showsUserManagement
-      ? `${styles.dashboardLayout} ${styles.userManagementLayout}`
-      : styles.dashboardLayout}>
+    <div className={layoutClass}>
       <aside className={styles.dashboardSidebar}>
         <Link to="/" className={styles.sidebarBrand}>
           Hospital Portal
         </Link>
 
         <nav className={styles.sidebarNav}>
-          {user?.role === 'Administrator' || user?.role === 'StaffMember'
+          {hasExpandedNavigation && user
             ? <NavLink to={getDashboardPath(user.role)}>Dashboard</NavLink>
             : <Link to="/dashboard">Dashboard</Link>}
+          {user?.role === 'Patient' && <>
+            <NavLink end to={appointmentRequestsPath}>Appointment requests</NavLink>
+            <NavLink to={appointmentRequestsPath + '/new'}>New appointment request</NavLink>
+            <NavLink to="/patient/profile">My profile</NavLink>
+          </>}
           {user?.role === 'Administrator' && <>
             {userCategories.map((category) => <NavLink key={category.slug}
               to={`/admin/users/${category.slug}`}>{category.label}</NavLink>)}

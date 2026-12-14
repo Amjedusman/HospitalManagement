@@ -11,6 +11,11 @@
     font-size: 1.75rem;
   }
 
+  :focus-visible {
+    outline: 3px solid v.$color-primary-dark;
+    outline-offset: 2px;
+  }
+
   h2,
   legend {
     font-size: v.$font-size-lg;

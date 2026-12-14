@@ -21,6 +21,7 @@ export const API_ENDPOINTS = {
     drafts: `${APPOINTMENT_REQUESTS}/drafts`,
     mine: `${APPOINTMENT_REQUESTS}/me`,
     options: `${APPOINTMENT_REQUESTS}/options`,
+    doctorOptions: `${APPOINTMENT_REQUESTS}/options/doctors`,
     catalogues: `${APPOINTMENT_REQUESTS}/catalogues`,
     detail: (id: string) => `${APPOINTMENT_REQUESTS}/${encodeURIComponent(id)}`,
     status: (id: string) => `${APPOINTMENT_REQUESTS}/${encodeURIComponent(id)}/status`,
@@ -43,6 +44,7 @@ export const API_ENDPOINTS = {
   },
 
   administrators: {
+    facilities: `${API_PREFIX}/administrators/facilities`,
     users: `${API_PREFIX}/administrators/users`,
     user: (id: string) => `${API_PREFIX}/administrators/users/${encodeURIComponent(id)}`,
     register: `${API_PREFIX}/administrators`,
