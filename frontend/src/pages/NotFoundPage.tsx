@@ -1,16 +1,14 @@
-
+import { FileQuestion } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { panel, pageTitle, primaryLink } from '@/components/uiClasses'
 
 export default function NotFoundPage() {
   return (
-    <section style={{ padding: '4rem 2rem', textAlign: 'center' }}>
-      <h1>404 - Page Not Found</h1>
-
-      <p style={{ margin: '1rem 0', color: '#64748b' }}>
-        The page you're looking for doesn't exist.
-      </p>
-
-      <Link to="/">Return Home</Link>
+    <section className={panel + ' mx-auto mt-10 max-w-lg space-y-4 text-center'}>
+      <FileQuestion className="mx-auto text-brand" size={36} aria-hidden="true" />
+      <h1 className={pageTitle}>Page not found</h1>
+      <p className="text-muted">The page you’re looking for doesn’t exist.</p>
+      <Link to="/" className={primaryLink}>Return home</Link>
     </section>
   )
 }

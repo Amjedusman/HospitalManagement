@@ -2,7 +2,7 @@ import { useState, type FormEvent, type InputHTMLAttributes } from 'react'
 
 import type { ApiError } from '@/services/api/apiClient'
 import type { PatientProfile } from '../services/patientProfileService'
-import styles from '../pages/PatientProfile.module.scss'
+import { errorNotice, field, panel, primaryButton, secondaryButton } from '@/components/uiClasses'
 
 type FieldErrors = Record<string, string>
 
@@ -44,16 +44,16 @@ function Field({ name, label, errors, ...inputProps }: FieldProps) {
   const error = errors[name.toLowerCase()]
 
   return (
-    <div className={styles.field}>
+    <div className="grid min-w-0 gap-1.5 text-sm font-medium">
       <label htmlFor={id}>{label}</label>
-      <input
+      <input className={field}
         {...inputProps}
         id={id}
         name={name}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-error` : undefined}
       />
-      {error && <span id={`${id}-error`} className={styles.error}>{error}</span>}
+      {error && <span id={`${id}-error`} className={errorNotice}>{error}</span>}
     </div>
   )
 }
@@ -96,10 +96,10 @@ export default function PatientProfileForm({
   }
 
   return (
-    <form className={styles.content} onSubmit={prepareToSave}>
-      <fieldset disabled={saving}>
-        <legend>Personal information</legend>
-        <div className={styles.grid}>
+    <form className="grid gap-4" onSubmit={prepareToSave}>
+      <fieldset className={panel + ' space-y-3'} disabled={saving}>
+        <legend className="px-1 text-base font-semibold">Personal information</legend>
+        <div className="grid gap-4 text-sm sm:grid-cols-2 [&_dt]:font-semibold [&_dd]:wrap-anywhere [&_dd]:text-muted">
           <Field label="First name" name="demographics.firstName" errors={errors}
             value={demographics.firstName} onChange={(e) => changeDemographics({ firstName: e.target.value })}
             autoComplete="given-name" required maxLength={100} />
@@ -112,9 +112,9 @@ export default function PatientProfileForm({
         </div>
       </fieldset>
 
-      <fieldset disabled={saving}>
-        <legend>Contact information</legend>
-        <div className={styles.grid}>
+      <fieldset className={panel + ' space-y-3'} disabled={saving}>
+        <legend className="px-1 text-base font-semibold">Contact information</legend>
+        <div className="grid gap-4 text-sm sm:grid-cols-2 [&_dt]:font-semibold [&_dd]:wrap-anywhere [&_dd]:text-muted">
           <Field label="Healthcare contact email" name="contactInformation.email" errors={errors}
             value={contactInformation.email} onChange={(e) => changeContact({ email: e.target.value })}
             type="email" autoComplete="email" required maxLength={254} />
@@ -124,11 +124,11 @@ export default function PatientProfileForm({
         </div>
       </fieldset>
 
-      <fieldset disabled={saving}>
-        <legend>Address</legend>
+      <fieldset className={panel + ' space-y-3'} disabled={saving}>
+        <legend className="px-1 text-base font-semibold">Address</legend>
         {address ? (
           <>
-            <div className={styles.grid}>
+            <div className="grid gap-4 text-sm sm:grid-cols-2 [&_dt]:font-semibold [&_dd]:wrap-anywhere [&_dd]:text-muted">
               <Field label="Street" name="contactInformation.address.street" errors={errors}
                 value={address.street} onChange={(e) => changeContact({ address: { ...address, street: e.target.value } })}
                 autoComplete="address-line1" required maxLength={200} />
@@ -145,20 +145,20 @@ export default function PatientProfileForm({
                 value={address.country} onChange={(e) => changeContact({ address: { ...address, country: e.target.value } })}
                 autoComplete="country-name" required maxLength={100} />
             </div>
-            <button type="button" onClick={() => changeContact({ address: null })}>Remove address</button>
+            <button className={secondaryButton} type="button" onClick={() => changeContact({ address: null })}>Remove address</button>
           </>
         ) : (
-          <button type="button" onClick={() => changeContact({
+          <button className={secondaryButton} type="button" onClick={() => changeContact({
             address: { street: '', city: '', country: '', state: '', postalCode: '' },
           })}>Add address</button>
         )}
       </fieldset>
 
-      <fieldset disabled={saving}>
-        <legend>Emergency contact</legend>
+      <fieldset className={panel + ' space-y-3'} disabled={saving}>
+        <legend className="px-1 text-base font-semibold">Emergency contact</legend>
         {emergencyContact ? (
           <>
-            <div className={styles.grid}>
+            <div className="grid gap-4 text-sm sm:grid-cols-2 [&_dt]:font-semibold [&_dd]:wrap-anywhere [&_dd]:text-muted">
               <Field label="Emergency contact name" name="emergencyContact.name" errors={errors}
                 value={emergencyContact.name} onChange={(e) => changeEmergency({ ...emergencyContact, name: e.target.value })}
                 required maxLength={100} />
@@ -169,21 +169,21 @@ export default function PatientProfileForm({
                 value={emergencyContact.phoneNumber} onChange={(e) => changeEmergency({ ...emergencyContact, phoneNumber: e.target.value })}
                 type="tel" required maxLength={20} />
             </div>
-            <button type="button" onClick={() => changeEmergency(null)}>Remove emergency contact</button>
+            <button className={secondaryButton} type="button" onClick={() => changeEmergency(null)}>Remove emergency contact</button>
           </>
         ) : (
-          <button type="button" onClick={() => changeEmergency({ name: '', relationship: '', phoneNumber: '' })}>
+          <button className={secondaryButton} type="button" onClick={() => changeEmergency({ name: '', relationship: '', phoneNumber: '' })}>
             Add emergency contact
           </button>
         )}
       </fieldset>
 
-      {error && <p className={styles.error} role="alert">{error.message || 'Unable to save your profile.'}</p>}
-      <div className={styles.actions}>
-        <button className={styles.primary} type="submit" disabled={saving}>
+      {error && <p className={errorNotice} role="alert">{error.message || 'Unable to save your profile.'}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <button className={primaryButton} type="submit" disabled={saving}>
           {saving ? 'Saving…' : 'Save changes'}
         </button>
-        <button type="button" disabled={saving} onClick={onCancel}>Cancel</button>
+        <button className={secondaryButton} type="button" disabled={saving} onClick={onCancel}>Cancel</button>
       </div>
     </form>
   )

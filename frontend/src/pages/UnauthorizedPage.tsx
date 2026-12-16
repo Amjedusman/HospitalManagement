@@ -1,16 +1,14 @@
-
+import { ShieldAlert } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { panel, pageTitle, primaryLink } from '@/components/uiClasses'
 
 export default function UnauthorizedPage() {
   return (
-    <section style={{ padding: '4rem 2rem', textAlign: 'center' }}>
-      <h1>403 - Access Denied</h1>
-
-      <p style={{ margin: '1rem 0', color: '#64748b' }}>
-        You don't have permission to access this resource.
-      </p>
-
-      <Link to="/">Return Home</Link>
+    <section className={panel + ' mx-auto mt-10 max-w-lg space-y-4 text-center'}>
+      <ShieldAlert className="mx-auto text-brand" size={36} aria-hidden="true" />
+      <h1 className={pageTitle}>Access denied</h1>
+      <p className="text-muted">You don’t have permission to access this page.</p>
+      <Link to="/" className={primaryLink}>Return home</Link>
     </section>
   )
 }

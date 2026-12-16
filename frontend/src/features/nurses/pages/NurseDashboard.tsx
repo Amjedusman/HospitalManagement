@@ -1,8 +1,7 @@
+import { HeartPulse } from 'lucide-react'
+import ClinicianDashboard from '@/components/ClinicianDashboard'
+
 export default function NurseDashboard() {
-  return (
-    <main>
-      <h1>Nurse Dashboard</h1>
-      <p>Welcome to your nurse portal.</p>
-    </main>
-  )
+  return <ClinicianDashboard title="Nurse dashboard" icon={HeartPulse}
+    description="You’re signed in to Healix with your nursing account." />
 }

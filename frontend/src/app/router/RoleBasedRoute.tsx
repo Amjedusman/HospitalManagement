@@ -13,7 +13,7 @@ export default function RoleBasedRoute({
   const { user, isLoading } = useAuth()
 
   if (isLoading) {
-    return <div>Checking permissions...</div>
+    return <p className="mx-auto max-w-7xl p-8 text-muted" role="status">Checking permissions…</p>
   }
 
   if (!user || !allowedRoles.includes(user.role)) {

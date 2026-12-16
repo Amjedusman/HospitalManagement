@@ -1,9 +1,10 @@
 import { useRef } from 'react'
+import { BedDouble, Building2, CalendarDays, HeartPulse, Stethoscope } from 'lucide-react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '@/features/auth/hooks/useAuth'
 import { DirectoryError } from '@/features/user-management/components/DirectoryControls'
-import styles from '@/features/user-management/UserManagement.module.scss'
+import { badge, errorNotice, linkedPanel, pageTitle, panel, primaryButton, sectionTitle, successNotice, textLink } from '@/components/uiClasses'
 import { facilityManagementService as facilities } from '../services/facilityManagementService'
 
 export function FacilitiesPage() {
@@ -13,17 +14,18 @@ export function FacilitiesPage() {
     queryFn: ({ signal }) => facilities.list(account, signal),
     enabled: !!account,
   })
-  return <section className={styles.page}>
-    <Link to="/admin/dashboard">Back to dashboard</Link>
-    <h1>Facility management</h1>
+  return <section className="grid min-w-0 gap-5">
+    <Link className={textLink} to="/admin/dashboard">Back to dashboard</Link>
+    <h1 className={pageTitle}>Facility management</h1>
     {list.isPending && <p role="status">Loading facilities…</p>}
     {list.isError && <DirectoryError retry={() => void list.refetch()} />}
-    {list.data?.length === 0 && <p role="status">No facilities found.</p>}
-    <div className={styles.cards}>
+    {list.data?.length === 0 && <p className={panel + ' text-sm text-muted'} role="status">No facilities found.</p>}
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {list.data?.map((facility) =>
-        <Link className={styles.categoryCard} key={facility.id} to={facility.id}>
-          <strong>{facility.name}</strong>
-          <span>{[facility.city, facility.country].filter(Boolean).join(', ')}</span>
+        <Link className={linkedPanel + ' grid content-start gap-2'} key={facility.id} to={facility.id}>
+          <Building2 size={22} className="text-brand" aria-hidden="true" />
+          <strong className="wrap-anywhere">{facility.name}</strong>
+          <span className="wrap-anywhere text-sm text-muted">{[facility.city, facility.country].filter(Boolean).join(', ')}</span>
         </Link>)}
     </div>
   </section>
@@ -57,44 +59,66 @@ export function FacilityPage() {
     seed.mutate()
   }
 
-  return <section className={styles.page}>
-    <Link to="/admin/facilities">Back to facilities</Link>
-    <h1>{detail.data?.name ?? 'Facility details'}</h1>
+  return <section className="grid min-w-0 gap-5">
+    <Link className={textLink} to="/admin/facilities">Back to facilities</Link>
+    <h1 className={pageTitle}>{detail.data?.name ?? 'Facility details'}</h1>
     {detail.isPending && <p role="status">Loading facility…</p>}
     {detail.isError && <DirectoryError retry={() => void detail.refetch()} />}
     {detail.data && <>
-      <p>{[detail.data.city, detail.data.country].filter(Boolean).join(', ')}</p>
-      <section className={styles.panel} aria-busy={seed.isPending}>
-        <h2>Availability</h2>
-        <button type="button" className={styles.primary} onClick={confirmSeed} disabled={seed.isPending}>
+      <p className="text-sm text-muted">{[detail.data.city, detail.data.country].filter(Boolean).join(', ')}</p>
+      <section className={panel + ' space-y-3'} aria-busy={seed.isPending}>
+        <h2 className={sectionTitle + ' flex items-center gap-2'}>
+          <CalendarDays size={20} className="text-brand" aria-hidden="true" /> Availability
+        </h2>
+        <button type="button" className={primaryButton} onClick={confirmSeed} disabled={seed.isPending}>
           {seed.isPending ? 'Seeding availability…' : 'Seed availability'}
         </button>
-        {seed.isError && <p role="alert">Availability could not be seeded. Check the scheduling settings and try again.</p>}
-        {seed.data && <p role="status">
-          {seed.data.firstDate} through {seed.data.lastDate} UTC. {seed.data.slotsCreated} created, {seed.data.slotsSkipped} skipped.
-          {' '}{seed.data.doctorsProcessed} doctors, {seed.data.nursesProcessed} nurses, {seed.data.roomsProcessed} rooms processed.
-        </p>}
+        {seed.isError && <p className={errorNotice} role="alert">Availability could not be seeded. Check the scheduling settings and try again.</p>}
+        {seed.data && <div className={successNotice + ' space-y-1'} role="status">
+          <p className="font-semibold">{seed.data.slotsCreated} slots created · {seed.data.slotsSkipped} skipped</p>
+          <p>{seed.data.firstDate} through {seed.data.lastDate} UTC</p>
+          <p>{seed.data.doctorsProcessed} doctors, {seed.data.nursesProcessed} nurses, {seed.data.roomsProcessed} rooms processed.</p>
+        </div>}
       </section>
-      <section className={styles.panel}>
-        <h2>Doctors</h2>
-        {doctors.isPending && <p role="status">Loading doctors…</p>}
-        {doctors.isError && <DirectoryError retry={() => void doctors.refetch()} />}
-        {doctors.data?.length === 0 && <p>No assigned doctors.</p>}
-        <ul>{doctors.data?.map((row) => <li key={row.id}>{row.firstName} {row.lastName} · {row.department}</li>)}</ul>
-      </section>
-      <section className={styles.panel}>
-        <h2>Nurses</h2>
-        {nurses.isPending && <p role="status">Loading nurses…</p>}
-        {nurses.isError && <DirectoryError retry={() => void nurses.refetch()} />}
-        {nurses.data?.length === 0 && <p>No assigned nurses.</p>}
-        <ul>{nurses.data?.map((row) => <li key={row.id}>{row.firstName} {row.lastName}</li>)}</ul>
-      </section>
-      <section className={styles.panel}>
-        <h2>Rooms</h2>
+      <div className="grid gap-4 md:grid-cols-2">
+        <section className={panel + ' space-y-3'}>
+          <h2 className={sectionTitle + ' flex items-center gap-2'}><Stethoscope size={20} className="text-brand" aria-hidden="true" /> Doctors</h2>
+          {doctors.isPending && <p role="status">Loading doctors…</p>}
+          {doctors.isError && <DirectoryError retry={() => void doctors.refetch()} />}
+          {doctors.data?.length === 0 && <p className="text-sm text-muted">No assigned doctors.</p>}
+          <ul className="divide-y divide-line">{doctors.data?.map((row) => (
+            <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+              <span className="wrap-anywhere">{row.firstName} {row.lastName}</span>
+              {row.department && <span className={badge}>{row.department}</span>}
+            </li>
+          ))}</ul>
+        </section>
+        <section className={panel + ' space-y-3'}>
+          <h2 className={sectionTitle + ' flex items-center gap-2'}><HeartPulse size={20} className="text-brand" aria-hidden="true" /> Nurses</h2>
+          {nurses.isPending && <p role="status">Loading nurses…</p>}
+          {nurses.isError && <DirectoryError retry={() => void nurses.refetch()} />}
+          {nurses.data?.length === 0 && <p className="text-sm text-muted">No assigned nurses.</p>}
+          <ul className="divide-y divide-line">{nurses.data?.map((row) => (
+            <li key={row.id} className="py-2 text-sm wrap-anywhere">{row.firstName} {row.lastName}</li>
+          ))}</ul>
+        </section>
+      </div>
+      <section className={panel + ' space-y-3'}>
+        <h2 className={sectionTitle + ' flex items-center gap-2'}><BedDouble size={20} className="text-brand" aria-hidden="true" /> Rooms</h2>
         {rooms.isPending && <p role="status">Loading rooms…</p>}
         {rooms.isError && <DirectoryError retry={() => void rooms.refetch()} />}
-        {rooms.data?.length === 0 && <p>No rooms.</p>}
-        <ul>{rooms.data?.map((row) => <li key={row.id}>{row.name} · {row.roomType} · Capacity {row.capacity} · {row.isActive ? 'Active' : 'Inactive'}</li>)}</ul>
+        {rooms.data?.length === 0 && <p className="text-sm text-muted">No rooms.</p>}
+        <ul className="divide-y divide-line">{rooms.data?.map((row) => (
+          <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+            <div className="min-w-0 wrap-anywhere">
+              <p className="font-semibold">{row.name}</p>
+              <p className="text-muted">{row.roomType} · Capacity {row.capacity}</p>
+            </div>
+            <span className={row.isActive ? badge : 'rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-muted'}>
+              {row.isActive ? 'Active' : 'Inactive'}
+            </span>
+          </li>
+        ))}</ul>
       </section>
     </>}
   </section>

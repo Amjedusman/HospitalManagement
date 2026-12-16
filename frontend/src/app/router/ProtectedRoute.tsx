@@ -8,7 +8,7 @@ export default function ProtectedRoute() {
   const location = useLocation()
 
   if (isLoading) {
-    return <div>Restoring your session...</div>
+    return <p className="mx-auto max-w-7xl p-8 text-muted" role="status">Restoring your session…</p>
   }
 
   if (!isAuthenticated) {

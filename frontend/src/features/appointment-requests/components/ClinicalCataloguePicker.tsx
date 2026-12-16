@@ -4,7 +4,8 @@ import {
   appointmentRequestService, appointmentRequestsKey,
   type CatalogueCategory, type CatalogueChoice,
 } from '../services/appointmentRequestService'
-import styles from '../AppointmentRequests.module.scss'
+import { X } from 'lucide-react'
+import { field, secondaryButton } from '@/components/uiClasses'
 
 interface Props {
   accountId: string
@@ -161,7 +162,7 @@ export default function ClinicalCataloguePicker({
   }
 
   return (
-    <fieldset className={styles.picker} ref={pickerRef}
+    <fieldset className="grid min-w-0 gap-2.5 rounded-lg border border-line p-3" ref={pickerRef}
       onBlur={(event) => {
         const target = event.relatedTarget
         if (open && !event.currentTarget.contains(target) && (target || !pointerInside.current)) close()
@@ -175,8 +176,8 @@ export default function ClinicalCataloguePicker({
         }
       }}>
       <label htmlFor={id + '-search'}>{label}</label>
-      <div className={styles.combobox}>
-        <input ref={inputRef} id={id + '-search'} type="text" maxLength={100}
+      <div className="relative min-w-0">
+        <input className={field} ref={inputRef} id={id + '-search'} type="text" maxLength={100}
           role="combobox" aria-autocomplete="list" aria-expanded={open}
           aria-controls={open ? listId : undefined} aria-activedescendant={activeOptionId}
           autoComplete="off" value={input}
@@ -193,13 +194,13 @@ export default function ClinicalCataloguePicker({
           onKeyDown={handleInputKey} />
 
         {open && (
-          <div ref={popupRef} className={styles.cataloguePopup}>
+          <div ref={popupRef} className="rounded-b-lg border border-t-0 border-line bg-white shadow-sm">
             <ul id={listId} role="listbox" aria-label={label + ' options'}
               aria-multiselectable={single ? undefined : true} aria-busy={loading}
-              className={styles.catalogueResults}>
+              className="max-h-56 overflow-y-auto overscroll-contain [&_li]:cursor-pointer [&_li]:wrap-anywhere [&_li]:px-3 [&_li]:py-2 [&_li:hover]:bg-brand-soft">
               {results.map((choice) => (
                 <li key={choice.id} id={listId + '-' + choice.id} role="option" aria-selected={false}
-                  className={choice.id === highlightedId ? styles.catalogueHighlight : undefined}
+                  className={choice.id === highlightedId ? 'bg-brand-soft font-semibold text-brand-dark' : undefined}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => choose(choice)}>
                   {choice.name}
@@ -208,13 +209,13 @@ export default function ClinicalCataloguePicker({
             </ul>
 
             {initialError ? (
-              <div className={styles.catalogueFooter}>
+              <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2 text-sm text-muted">
                 <p role="alert">Catalogue options could not be loaded.</p>
-                <button type="button" disabled={options.isFetching} onClick={retrySearch}>Retry</button>
+                <button className={secondaryButton} type="button" disabled={options.isFetching} onClick={retrySearch}>Retry</button>
               </div>
             ) : (
               <>
-                <p role="status" className={results.length ? styles.pickerAnnouncement : styles.catalogueMessage}>
+                <p role="status" className={results.length ? 'sr-only' : 'px-3 py-2 text-sm text-muted'}>
                   {loading ? 'Loading options…' : results.length
                     ? results.length + ' options available.'
                     : options.hasNextPage ? 'No unselected options in the loaded results.'
@@ -222,12 +223,12 @@ export default function ClinicalCataloguePicker({
                     : 'No matching options. You can describe the missing item below.'}
                 </p>
                 {(options.hasNextPage || backgroundError || pagingError) && (
-                  <div className={styles.catalogueFooter}>
+                  <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2 text-sm text-muted">
                     {pagingError && <p role="alert">More results could not be loaded.</p>}
                     {backgroundError && <p role="alert">Catalogue options could not be refreshed.</p>}
-                    {backgroundError && <button type="button" disabled={options.isFetching} onClick={retrySearch}>Retry refresh</button>}
+                    {backgroundError && <button className={secondaryButton} type="button" disabled={options.isFetching} onClick={retrySearch}>Retry refresh</button>}
                     {options.hasNextPage && (
-                      <button type="button" aria-disabled={options.isFetching} onClick={loadMore}>
+                      <button className={secondaryButton} type="button" aria-disabled={options.isFetching} onClick={loadMore}>
                         {options.isFetchingNextPage ? 'Loading more…' : pagingError ? 'Retry loading more' : 'Load more'}
                       </button>
                     )}
@@ -240,19 +241,21 @@ export default function ClinicalCataloguePicker({
       </div>
 
       {selected.length > 0 && (
-        <ul aria-label={label + ' selections'} className={styles.catalogueChips}>
+        <ul aria-label={label + ' selections'} className="flex flex-wrap gap-2">
           {selected.map((choice) => (
-            <li key={choice.id}>
-              <span>{choice.name}</span>
-              <button type="button" aria-label={'Remove ' + choice.name}
-                onClick={(event) => remove(choice, event.currentTarget)}>×</button>
+            <li key={choice.id} className="flex min-w-0 max-w-full items-center gap-1 rounded-full bg-brand-soft pl-3">
+              <span className="wrap-anywhere text-sm">{choice.name}</span>
+              <button className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-white/70"
+                type="button" aria-label={'Remove ' + choice.name} onClick={(event) => remove(choice, event.currentTarget)}>
+                <X size={17} aria-hidden="true" />
+              </button>
             </li>
           ))}
         </ul>
       )}
-      <p role="status" className={styles.pickerAnnouncement}>{announcement}</p>
+      <p role="status" className="sr-only">{announcement}</p>
       <label htmlFor={id + '-other'}>{single ? 'Other (instead of a catalogue option)' : 'Other (optional description)'}</label>
-      <textarea id={id + '-other'} maxLength={maxLength} value={otherText ?? ''}
+      <textarea className={field + ' min-h-20 resize-y'} id={id + '-other'} maxLength={maxLength} value={otherText ?? ''}
         onChange={(event) => onOtherChange(event.target.value || null)} />
     </fieldset>
   )

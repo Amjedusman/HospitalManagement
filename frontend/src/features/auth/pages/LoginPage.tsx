@@ -10,6 +10,7 @@ import { useLogin } from '@/features/auth/hooks/useLogin'
 import { getDashboardPath } from '@/features/auth/utils/getDashboardPath'
 
 import LoginForm from '@/features/auth/components/LoginForm/LoginForm'
+import { panel, pageTitle, textLink } from '@/components/uiClasses'
 
 export default function LoginPage() {
   const { user, isAuthenticated, isLoading } = useAuth()
@@ -29,7 +30,7 @@ export default function LoginPage() {
     !pathname.startsWith('//') && !pathname.startsWith('/\\') ? from : undefined
 
   if (isLoading) {
-    return <p>Checking your session...</p>
+    return <p className="text-muted" role="status">Checking your session…</p>
   }
 
   if (isAuthenticated) {
@@ -45,19 +46,11 @@ export default function LoginPage() {
   }
 
   return (
-    <section
-      style={{
-        background: '#fff',
-        padding: '2rem',
-        borderRadius: '12px',
-        boxShadow: '0 4px 20px rgb(0 0 0 / 6%)',
-      }}
-    >
-      <h1>Welcome Back</h1>
-
-      <p style={{ color: '#64748b', margin: '0.75rem 0 1.5rem' }}>
-        Sign in to access your hospital portal.
-      </p>
+    <section className={panel + ' space-y-6 sm:p-8'}>
+      <div className="space-y-2">
+        <h1 className={pageTitle}>Sign in to Healix</h1>
+        <p className="text-sm text-muted">Enter the email and password for your account.</p>
+      </div>
 
       <LoginForm
         onSubmit={handleLogin}
@@ -66,8 +59,8 @@ export default function LoginPage() {
         onInputChange={clearError}
       />
 
-      <p style={{ marginTop: '1.5rem', fontSize: '0.875rem' }}>
-        <Link to="/">Back to Home</Link>
+      <p className="text-sm">
+        <Link to="/" className={textLink}>Back to home</Link>
       </p>
     </section>
   )

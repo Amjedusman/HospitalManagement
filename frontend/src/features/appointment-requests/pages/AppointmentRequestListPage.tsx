@@ -1,43 +1,43 @@
-import { useQuery } from '@tanstack/react-query'
+import { CalendarPlus, ClipboardList } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import type { ApiError } from '@/services/api/apiClient'
 import { lifecycleLabel } from '../components/triage/triagePresentation'
-import {
-  appointmentRequestService, appointmentRequestsKey, appointmentRequestsPath,
-  useAppointmentAccountId, type AppointmentRequestSummary,
-} from '../services/appointmentRequestService'
-import styles from '../AppointmentRequests.module.scss'
+import { appointmentRequestsPath, useAppointmentAccountId } from '../services/appointmentRequestService'
+import { useAppointmentRequestHistory } from '../hooks/useAppointmentRequestHistory'
+import { badge, errorNotice, pageTitle, panel, primaryLink, secondaryButton, textLink } from '@/components/uiClasses'
 
 function RequestHistory({ accountId }: { accountId: string }) {
-  const history = useQuery<AppointmentRequestSummary[], ApiError>({
-    queryKey: [...appointmentRequestsKey(accountId), 'list'],
-    queryFn: ({ signal }) => appointmentRequestService.list(accountId, signal),
-    gcTime: 0,
-    retry: false,
-  })
+  const history = useAppointmentRequestHistory(accountId)
 
   if (history.isPending) return <p role="status">Loading requests…</p>
   if (history.isError) {
     return (
-      <div>
+      <div className={errorNotice + ' space-y-3'}>
         <p role="alert">{history.error.message || 'Unable to load appointment requests.'}</p>
-        <button type="button" disabled={history.isFetching} onClick={() => void history.refetch()}>Retry</button>
+        <button className={secondaryButton} type="button" disabled={history.isFetching} onClick={() => void history.refetch()}>Retry</button>
       </div>
     )
   }
-  if (!history.data.length) return <p>You have no appointment requests yet.</p>
+  if (!history.data.length) return (
+    <div className={panel + ' space-y-2'}>
+      <ClipboardList className="text-brand" aria-hidden="true" />
+      <p className="font-semibold">You have no appointment requests yet.</p>
+      <p className="text-sm text-muted">When you save a draft or submit a request, it will appear here.</p>
+    </div>
+  )
 
   return (
-    <ul className={styles.list}>
+    <ul className="grid gap-3">
       {history.data.map((request) => {
         const path = appointmentRequestsPath + '/' + request.requestId
         return (
-          <li key={request.requestId} className={styles.card}>
-            <Link to={path}>{request.reasonForVisit}</Link>
-            <p>{lifecycleLabel(request.status)}</p>
-            <p className={styles.reference}>{request.requestId}</p>
-            <time dateTime={request.updatedAt}>{new Date(request.updatedAt).toLocaleString()}</time>
-            {request.status === 'Draft' && <div><Link to={path + '/draft'}>Resume draft</Link></div>}
+          <li key={request.requestId} className={panel + ' grid gap-2'}>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <Link className={textLink + ' wrap-anywhere'} to={path}>{request.reasonForVisit}</Link>
+              <span className={badge}>{lifecycleLabel(request.status)}</span>
+            </div>
+            <p className="wrap-anywhere text-xs text-muted">{request.requestId}</p>
+            <time className="text-sm text-muted" dateTime={request.updatedAt}>{new Date(request.updatedAt).toLocaleString()}</time>
+            {request.status === 'Draft' && <div><Link className={textLink} to={path + '/draft'}>Resume draft</Link></div>}
           </li>
         )
       })}
@@ -48,10 +48,15 @@ function RequestHistory({ accountId }: { accountId: string }) {
 export default function AppointmentRequestListPage() {
   const accountId = useAppointmentAccountId()
   return (
-    <section className={styles.page}>
-      <header>
-        <h1>Appointment requests</h1>
-        <Link to={appointmentRequestsPath + '/new'}>New appointment request</Link>
+    <section className="grid min-w-0 max-w-5xl gap-5">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className={pageTitle}>Appointment requests</h1>
+          <p className="text-sm text-muted">Review request updates and resume saved drafts.</p>
+        </div>
+        <Link className={primaryLink} to={appointmentRequestsPath + '/new'}>
+          <CalendarPlus size={18} aria-hidden="true" /> New appointment request
+        </Link>
       </header>
       {accountId
         ? <RequestHistory key={accountId} accountId={accountId} />

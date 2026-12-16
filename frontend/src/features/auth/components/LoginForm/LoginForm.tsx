@@ -1,7 +1,8 @@
 
 import { useState, type FormEvent } from 'react'
 
-import styles from './LoginForm.module.scss'
+import { Eye, EyeOff, LoaderCircle } from 'lucide-react'
+import { errorNotice, field, primaryButton } from '@/components/uiClasses'
 
 interface LoginFormProps {
   onSubmit: (email: string, password: string) => Promise<void>
@@ -27,15 +28,16 @@ export default function LoginForm({
   }
 
   return (
-    <form className={styles.form} onSubmit={handleSubmit}>
-      <div className={styles.field}>
-        <label htmlFor="email">Email address</label>
+    <form className="grid gap-5" onSubmit={handleSubmit} aria-busy={isSubmitting}>
+      <div className="grid gap-2">
+        <label className="text-sm font-semibold" htmlFor="email">Email address</label>
 
         <input
           id="email"
           name="email"
           type="email"
-          placeholder="admin@example.com"
+          className={field}
+          placeholder="you@example.com"
           autoComplete="username"
           value={email}
           onChange={(event) => {
@@ -47,14 +49,15 @@ export default function LoginForm({
         />
       </div>
 
-      <div className={styles.field}>
-        <label htmlFor="password">Password</label>
+      <div className="grid gap-2">
+        <label className="text-sm font-semibold" htmlFor="password">Password</label>
 
-        <div className={styles.passwordWrapper}>
+        <div className="relative">
           <input
             id="password"
             name="password"
             type={showPassword ? 'text' : 'password'}
+            className={field + ' pr-12'}
             placeholder="Enter your password"
             autoComplete="current-password"
             value={password}
@@ -68,31 +71,31 @@ export default function LoginForm({
 
           <button
             type="button"
-            className={styles.passwordToggle}
+            className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-lg text-brand hover:bg-brand-soft disabled:opacity-60"
             onClick={() => setShowPassword((previous) => !previous)}
             disabled={isSubmitting}
             aria-label={showPassword ? 'Hide password' : 'Show password'}
           >
-            {showPassword ? 'Hide' : 'Show'}
+            {showPassword ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
           </button>
         </div>
       </div>
 
       {error && (
-        <div className={styles.error} role="alert">
+        <div className={errorNotice} role="alert">
           {error}
         </div>
       )}
 
       <button
         type="submit"
-        className={styles.submitButton}
+        className={primaryButton + ' w-full'}
         disabled={isSubmitting || !email.trim() || !password}
       >
         {isSubmitting ? (
           <>
-            <span className={styles.spinner} />
-            Signing in...
+            <LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden="true" />
+            Signing in…
           </>
         ) : (
           'Sign in'

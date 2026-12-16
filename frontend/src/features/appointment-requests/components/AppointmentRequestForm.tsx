@@ -9,7 +9,7 @@ import {
   type AppointmentRequestInput, type PreferenceOptions,
 } from '../services/appointmentRequestService'
 import ClinicalCataloguePicker from './ClinicalCataloguePicker'
-import styles from '../AppointmentRequests.module.scss'
+import { errorNotice, field, panel, primaryButton, secondaryButton } from '@/components/uiClasses'
 
 type FieldErrors = Record<string, string[]>
 type WriteMode = 'draft' | 'submit'
@@ -108,7 +108,7 @@ function preferenceErrors(preferences: AppointmentRequestInput['appointmentPrefe
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className={styles.field}><span>{label}</span>{children}</label>
+  return <label className="grid min-w-0 gap-1.5 text-sm font-medium"><span>{label}</span>{children}</label>
 }
 
 export default function AppointmentRequestForm({
@@ -164,15 +164,18 @@ export default function AppointmentRequestForm({
   const allErrors = { ...getApiFieldErrors(error?.errors), ...validation }
 
   return (
-    <form onSubmit={next} noValidate>
-      <ol className={styles.steps} aria-label="Request progress">
+    <form className="grid gap-4" onSubmit={next} noValidate aria-busy={busy !== null}>
+      <ol className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4" aria-label="Request progress">
         {steps.map((label, index) => (
-          <li key={label} aria-current={index === step ? 'step' : undefined}>{label}</li>
+          <li key={label} aria-current={index === step ? 'step' : undefined}
+            className="rounded-lg border border-line px-3 py-2 text-muted aria-[current=step]:border-brand aria-[current=step]:bg-brand-soft aria-[current=step]:font-semibold aria-[current=step]:text-brand-dark">
+            {label}
+          </li>
         ))}
       </ol>
 
       {(error || Object.keys(allErrors).length > 0) && (
-        <div className={styles.error} role="alert">
+        <div className={errorNotice} role="alert">
           <p>{error?.message || 'Review the following fields.'}</p>
           <ul>
             {Object.entries(allErrors).flatMap(([field, messages]) =>
@@ -183,12 +186,12 @@ export default function AppointmentRequestForm({
         </div>
       )}
 
-      <fieldset className={styles.card} disabled={busy !== null}>
-        <legend>{steps[step]}</legend>
+      <fieldset className={panel + ' space-y-3'} disabled={busy !== null}>
+        <legend className="px-1 text-base font-semibold">{steps[step]}</legend>
         {step === 0 && (
-          <div className={styles.fields}>
+          <div className="grid gap-4">
             <Field label="Visit type">
-              <select value={visit.visitType ?? ''} onChange={(event) =>
+              <select className={field} value={visit.visitType ?? ''} onChange={(event) =>
                 changeGroup('visitDetails', { visitType: (event.target.value || null) as typeof visit.visitType })}>
                 <option value="">Select a visit type</option>
                 {Object.entries(visitTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -209,19 +212,19 @@ export default function AppointmentRequestForm({
               otherText={visit.symptomSelection.otherText} maxLength={2000}
               onOtherChange={(otherText) => changeGroup('visitDetails', { symptomSelection: { ...visit.symptomSelection, otherText } })} />
             <Field label="Symptom duration in days (optional)">
-              <input type="number" min={0} step={1} value={visit.durationInDays ?? ''}
+              <input className={field} type="number" min={0} step={1} value={visit.durationInDays ?? ''}
                 onChange={(event) => changeGroup('visitDetails', {
                   durationInDays: event.target.value ? event.target.valueAsNumber : null,
                 })} />
             </Field>
             <Field label="Symptom onset (optional)">
-              <input type="date" value={visit.symptomOnset ?? ''}
+              <input className={field} type="date" value={visit.symptomOnset ?? ''}
                 onChange={(event) => changeGroup('visitDetails', { symptomOnset: event.target.value || null })} />
             </Field>
           </div>
         )}
         {step === 1 && (
-          <div className={styles.fields}>
+          <div className="grid gap-4">
             <ClinicalCataloguePicker accountId={accountId} category="MedicalHistory" label="Medical history or chronic conditions"
               selected={clinical.medicalHistorySelection.options}
               onOptionsChange={(options) => changeGroup('clinicalContext', {
@@ -241,7 +244,7 @@ export default function AppointmentRequestForm({
                 currentMedicationSelection: { ...clinical.currentMedicationSelection, otherText },
               })} />
             <Field label="Allergy status (optional)">
-              <select value={clinical.allergyReport.status ?? ''} onChange={(event) =>
+              <select className={field} value={clinical.allergyReport.status ?? ''} onChange={(event) =>
                 changeGroup('clinicalContext', {
                   allergyReport: { status: (event.target.value || null) as AllergyStatus | null, options: [], otherText: null },
                 })}>
@@ -256,7 +259,7 @@ export default function AppointmentRequestForm({
                 otherText={clinical.allergyReport.otherText} maxLength={1000}
                 onOtherChange={(otherText) => changeGroup('clinicalContext', { allergyReport: { ...clinical.allergyReport, otherText } })} />}
             <Field label="Are you currently pregnant? (optional)">
-              <select value={clinical.pregnancyStatus ?? ''} onChange={(event) =>
+              <select className={field} value={clinical.pregnancyStatus ?? ''} onChange={(event) =>
                 changeGroup('clinicalContext', { pregnancyStatus: (event.target.value || null) as PregnancyStatus | null })}>
                 <option value="">Leave unanswered</option>
                 {Object.entries(pregnancyStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -265,17 +268,17 @@ export default function AppointmentRequestForm({
           </div>
         )}
         {step === 2 && (
-          <div className={styles.fields}>
+          <div className="grid gap-4">
             <Field label="Earliest date">
-              <input type="date" value={preferences.earliestDate ?? ''}
+              <input className={field} type="date" value={preferences.earliestDate ?? ''}
                 onChange={(event) => changeGroup('appointmentPreferences', { earliestDate: event.target.value || null })} />
             </Field>
             <Field label="Latest date (optional)">
-              <input type="date" value={preferences.latestDate ?? ''}
+              <input className={field} type="date" value={preferences.latestDate ?? ''}
                 onChange={(event) => changeGroup('appointmentPreferences', { latestDate: event.target.value || null })} />
             </Field>
             <Field label="Preferred time of day">
-              <select value={preferences.preferredTimeOfDay} onChange={(event) =>
+              <select className={field} value={preferences.preferredTimeOfDay} onChange={(event) =>
                 changeGroup('appointmentPreferences', { preferredTimeOfDay: event.target.value as typeof preferences.preferredTimeOfDay })}>
                 {preferredTimes.map((time) => <option key={time}>{time}</option>)}
               </select>
@@ -284,12 +287,12 @@ export default function AppointmentRequestForm({
             {optionsFailed && (
               <div>
                 <p role="alert">Facilities could not be loaded.</p>
-                <button type="button" onClick={retryOptions}>Retry choices</button>
+                <button className={secondaryButton} type="button" onClick={retryOptions}>Retry choices</button>
               </div>
             )}
             {options?.facilities.length === 0 && <p role="status">No facilities are available.</p>}
             <Field label="Facility (required to submit)">
-              <select value={preferredFacilityId ?? ''} disabled={optionsPending || optionsFailed}
+              <select className={field} value={preferredFacilityId ?? ''} disabled={optionsPending || optionsFailed}
                 onChange={(event) => changeGroup('appointmentPreferences', {
                   preferredFacilityId: event.target.value || null, preferredDoctorId: null,
                 })}>
@@ -300,7 +303,7 @@ export default function AppointmentRequestForm({
               </select>
             </Field>
             <Field label="Department (required to submit)">
-              <select value={department ?? ''} onChange={(event) => changeGroup('appointmentPreferences', {
+              <select className={field} value={department ?? ''} onChange={(event) => changeGroup('appointmentPreferences', {
                 department: event.target.value || null, preferredDoctorId: null,
               })}>
                 <option value="">Select department</option>
@@ -308,7 +311,7 @@ export default function AppointmentRequestForm({
               </select>
             </Field>
             <Field label="Preferred doctor (optional)">
-              <select value={selectedDoctor?.id ?? ''} disabled={!hasDoctorFilters || !availableDoctors?.length}
+              <select className={field} value={selectedDoctor?.id ?? ''} disabled={!hasDoctorFilters || !availableDoctors?.length}
                 onChange={(event) => changeGroup('appointmentPreferences', { preferredDoctorId: event.target.value || null })}>
                 <option value="">No preference</option>
                 {availableDoctors?.map((doctor) =>
@@ -318,20 +321,20 @@ export default function AppointmentRequestForm({
             {hasDoctorFilters && doctors.isPending && <p role="status">Loading matching doctors…</p>}
             {hasDoctorFilters && doctors.isError && <div role="alert">
               <p>Matching doctors could not be loaded.</p>
-              <button type="button" onClick={() => void doctors.refetch()}>Retry doctors</button>
+              <button className={secondaryButton} type="button" onClick={() => void doctors.refetch()}>Retry doctors</button>
             </div>}
             {availableDoctors?.length === 0 && <p role="status">No doctors match this facility and department.</p>}
             {preferredDoctorId && !selectedDoctor && <div>
               <p role="status">Your previous doctor choice could not be verified.</p>
-              <button type="button" onClick={() => changeGroup('appointmentPreferences', { preferredDoctorId: null })}>
+              <button className={secondaryButton} type="button" onClick={() => changeGroup('appointmentPreferences', { preferredDoctorId: null })}>
                 Clear previous doctor
               </button>
             </div>}
           </div>
         )}
         {review && (
-          <div className={styles.fields}>
-            <dl className={styles.details}>
+          <div className="grid gap-4">
+            <dl className="grid gap-4 text-sm sm:grid-cols-2 [&_dt]:font-semibold [&_dd]:mt-1 [&_dd]:wrap-anywhere [&_dd]:text-muted">
               <div><dt>Visit type</dt><dd>{visit.visitType ? visitTypes[visit.visitType] : 'Not selected'}</dd></div>
               <div><dt>Reason for visit</dt><dd>{visit.reasonSelection.option?.name ?? (visit.reasonSelection.otherText || 'Not provided')}</dd></div>
               <div><dt>Symptoms</dt><dd>{selectionText(visit.symptomSelection)}</dd></div>
@@ -350,20 +353,20 @@ export default function AppointmentRequestForm({
               <div><dt>Preferred doctor</dt><dd>{selectedDoctor ? selectedDoctor.firstName + ' ' + selectedDoctor.lastName :
                 preferredDoctorId ? 'Previously selected doctor' : 'No preference'}</dd></div>
             </dl>
-            <label><input type="checkbox" checked={draft.triageConsentGranted} onChange={(event) =>
+            <label className="flex min-h-11 items-baseline gap-2"><input className="size-4 shrink-0 accent-brand" type="checkbox" checked={draft.triageConsentGranted} onChange={(event) =>
               setDraft((current) => ({ ...current, triageConsentGranted: event.target.checked }))} /> I consent to automated triage.</label>
-            <label><input type="checkbox" checked={accuracyConfirmed}
+            <label className="flex min-h-11 items-baseline gap-2"><input className="size-4 shrink-0 accent-brand" type="checkbox" checked={accuracyConfirmed}
               onChange={(event) => setAccuracyConfirmed(event.target.checked)} /> I confirm that this information is accurate.</label>
           </div>
         )}
       </fieldset>
 
-      <div className={styles.actions}>
-        {step > 0 && <button type="button" disabled={busy !== null} onClick={() => setStep(step - 1)}>Previous</button>}
-        <button type="button" disabled={busy !== null} onClick={() => write('draft')}>
+      <div className="flex flex-wrap items-center gap-2">
+        {step > 0 && <button className={secondaryButton} type="button" disabled={busy !== null} onClick={() => setStep(step - 1)}>Previous</button>}
+        <button className={secondaryButton} type="button" disabled={busy !== null} onClick={() => write('draft')}>
           {busy === 'draft' ? 'Saving draft…' : 'Save draft'}
         </button>
-        <button type="submit" className={styles.primary} disabled={busy !== null}>
+        <button type="submit" className={primaryButton} disabled={busy !== null}>
           {review ? busy === 'submit' ? 'Submitting…' : 'Submit request' : 'Next'}
         </button>
       </div>

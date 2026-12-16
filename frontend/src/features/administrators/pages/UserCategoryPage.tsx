@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/features/auth/hooks/useAuth'
 import { DirectoryError, DirectoryPagination, DirectorySearch } from '@/features/user-management/components/DirectoryControls'
 import { useDirectoryPage } from '@/features/user-management/hooks/useDirectoryPage'
-import styles from '@/features/user-management/UserManagement.module.scss'
+import { badge, pageTitle, panel, textLink } from '@/components/uiClasses'
 import { staffRoles, userCategories } from '../userCategories'
 import { userDirectoryKey, userDirectoryService } from '../services/userDirectoryService'
 
@@ -18,18 +18,18 @@ export default function UserCategoryPage({ category }: { category: (typeof userC
   })
   const extra = category.role === 'Doctor' ? 'Department' : category.role === 'StaffMember' ? 'Staff role' : null
   return (
-    <section className={styles.page}>
-      <Link className={styles.back} to="/admin/dashboard">Back to Administrator dashboard</Link>
-      <header className={styles.header}>
-        <h1>{category.label}</h1>
-        {users.data && <span className={styles.badge}>{users.data.counts[category.count]} total</span>}
+    <section className="grid min-w-0 gap-5">
+      <Link className={textLink + ' w-fit text-sm'} to="/admin/dashboard">Back to Administrator dashboard</Link>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className={pageTitle}>{category.label}</h1>
+        {users.data && <span className={badge}>{users.data.counts[category.count]} total</span>}
       </header>
       <DirectorySearch search={search} onSearch={setSearch} />
       {users.isPending && <p role="status">Loading {category.label.toLowerCase()}…</p>}
       {users.isError && <DirectoryError retry={() => void users.refetch()} />}
       {users.data && <>
-        {users.data.items.length === 0 ? <p className={styles.empty} role="status">No matching users.</p> : (
-          <div className={styles.tableRegion} role="region" aria-label={category.label + ' directory'} tabIndex={0}>
+        {users.data.items.length === 0 ? <p className={panel + ' text-sm text-muted'} role="status">No matching users.</p> : (
+          <div className="min-w-0 overflow-x-auto rounded-xl border border-line bg-white [&_table]:w-full [&_table]:min-w-[34rem] [&_table]:text-left [&_table]:text-sm [&_thead]:bg-brand-soft/65 [&_th]:px-4 [&_th]:py-3 [&_td]:px-4 [&_td]:py-3 [&_tbody_tr]:border-t [&_tbody_tr]:border-line" role="region" aria-label={category.label + ' directory'} tabIndex={0}>
             <table>
               <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Created</th>
                 {extra && <th scope="col">{extra}</th>}<th scope="col">Actions</th></tr></thead>
@@ -39,7 +39,7 @@ export default function UserCategoryPage({ category }: { category: (typeof userC
                   <td>{user.email}</td>
                   <td>{new Date(user.createdAt).toLocaleDateString()}</td>
                   {extra && <td>{user.department ?? (staffRoles.find((entry) => entry.value === user.staffRole)?.label ?? user.staffRole) ?? '—'}</td>}
-                  <td><Link to={{ pathname: `/admin/users/${category.slug}/${user.userId}`, search: location.search }}
+                  <td><Link className={textLink} to={{ pathname: `/admin/users/${category.slug}/${user.userId}`, search: location.search }}
                     aria-label={`View details for ${user.email}`}>View details</Link></td>
                 </tr>
               ))}</tbody>

@@ -9,7 +9,7 @@ import {
   appointmentRequestService, appointmentRequestsKey, appointmentRequestsPath, useAppointmentAccountId,
   type AppointmentRequestDetails, type AppointmentRequestInput, type AppointmentRequestLifecycle, type PreferenceOptions,
 } from '../services/appointmentRequestService'
-import styles from '../AppointmentRequests.module.scss'
+import { errorNotice, pageTitle, secondaryButton, textLink } from '@/components/uiClasses'
 
 const emptyDraft: AppointmentRequestInput = {
   visitDetails: {
@@ -90,8 +90,8 @@ function RequestEditor({ accountId, requestId, initial }: {
   return (
     <>
       {submissionTimedOut && (
-        <p className={styles.error} role="alert">
-          We couldn’t confirm whether your request was saved. Check <Link to={appointmentRequestsPath}>
+        <p className={errorNotice} role="alert">
+          We couldn’t confirm whether your request was saved. Check <Link className={textLink} to={appointmentRequestsPath}>
             Appointment Requests
           </Link> before submitting again.
         </p>
@@ -130,12 +130,12 @@ function ExistingDraft({ accountId, requestId }: { accountId: string; requestId:
       <div>
         <p role="alert">{draft.error.status === 404 ? 'Appointment request not found.' :
           draft.error.message || 'Unable to load the draft.'}</p>
-        <button type="button" disabled={draft.isFetching} onClick={() => void draft.refetch()}>Retry</button>
+        <button className={secondaryButton} type="button" disabled={draft.isFetching} onClick={() => void draft.refetch()}>Retry</button>
       </div>
     )
   }
   if (draft.data.status !== 'Draft') {
-    return <p>This request can no longer be edited. <Link to={appointmentRequestsPath + '/' + requestId}>View request</Link></p>
+    return <p>This request can no longer be edited. <Link className={textLink} to={appointmentRequestsPath + '/' + requestId}>View request</Link></p>
   }
 
   // Copy only input properties so response-only fields can never enter a write payload.
@@ -164,10 +164,10 @@ export default function AppointmentRequestFormPage() {
   const accountId = useAppointmentAccountId()
   const { requestId } = useParams()
   return (
-    <section className={styles.page}>
+    <section className="grid min-w-0 max-w-5xl gap-5">
       <header>
-        <Link to={appointmentRequestsPath}>Back to appointment requests</Link>
-        <h1>{requestId ? 'Resume appointment request' : 'New appointment request'}</h1>
+        <Link className={textLink} to={appointmentRequestsPath}>Back to appointment requests</Link>
+        <h1 className={pageTitle}>{requestId ? 'Resume appointment request' : 'New appointment request'}</h1>
       </header>
       {!accountId
         ? <p role="alert">Your session changed. Sign out and sign back in to continue.</p>

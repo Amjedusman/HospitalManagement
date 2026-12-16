@@ -7,39 +7,39 @@ import { accessTokenStore } from '@/features/auth/services/accessTokenStore'
 import type { ApiError } from '@/services/api/apiClient'
 import PatientProfileForm from '../components/PatientProfileForm'
 import { patientProfileService, type PatientProfile } from '../services/patientProfileService'
-import styles from './PatientProfile.module.scss'
+import { errorNotice, pageTitle, panel, primaryButton, secondaryButton, sectionTitle, successNotice, textLink } from '@/components/uiClasses'
 
 function ProfileDetails({ profile }: { profile: PatientProfile }) {
   const { demographics, contactInformation, emergencyContact } = profile
   const { address } = contactInformation
 
   return (
-    <div className={styles.content}>
-      <section>
-        <h2>Personal information</h2>
-        <dl className={styles.grid}>
+    <div className="grid gap-4">
+      <section className={panel + ' space-y-3'}>
+        <h2 className={sectionTitle}>Personal information</h2>
+        <dl className="grid gap-4 text-sm sm:grid-cols-2 [&_dt]:font-semibold [&_dd]:wrap-anywhere [&_dd]:text-muted">
           <div><dt>Name</dt><dd>{demographics.firstName} {demographics.lastName}</dd></div>
           <div><dt>Date of birth</dt><dd>{demographics.dateOfBirth}</dd></div>
         </dl>
       </section>
-      <section>
-        <h2>Contact information</h2>
-        <dl className={styles.grid}>
+      <section className={panel + ' space-y-3'}>
+        <h2 className={sectionTitle}>Contact information</h2>
+        <dl className="grid gap-4 text-sm sm:grid-cols-2 [&_dt]:font-semibold [&_dd]:wrap-anywhere [&_dd]:text-muted">
           <div><dt>Healthcare contact email</dt><dd>{contactInformation.email}</dd></div>
           <div><dt>Phone number</dt><dd>{contactInformation.phoneNumber}</dd></div>
         </dl>
       </section>
-      <section>
-        <h2>Address</h2>
+      <section className={panel + ' space-y-3'}>
+        <h2 className={sectionTitle}>Address</h2>
         {address ? (
           <p>{[address.street, address.city, address.state, address.postalCode, address.country]
             .filter(Boolean).join(', ')}</p>
         ) : <p>No address on file.</p>}
       </section>
-      <section>
-        <h2>Emergency contact</h2>
+      <section className={panel + ' space-y-3'}>
+        <h2 className={sectionTitle}>Emergency contact</h2>
         {emergencyContact ? (
-          <dl className={styles.grid}>
+          <dl className="grid gap-4 text-sm sm:grid-cols-2 [&_dt]:font-semibold [&_dd]:wrap-anywhere [&_dd]:text-muted">
             <div><dt>Name</dt><dd>{emergencyContact.name}</dd></div>
             <div><dt>Relationship</dt><dd>{emergencyContact.relationship}</dd></div>
             <div><dt>Phone number</dt><dd>{emergencyContact.phoneNumber}</dd></div>
@@ -87,9 +87,9 @@ function AccountProfile({ accountId }: { accountId: string }) {
 
   if (!profile.data) {
     return (
-      <div className={styles.content}>
-        <p className={styles.error} role="alert">{profile.error?.message || 'Unable to load your profile.'}</p>
-        <button type="button" disabled={profile.isFetching} onClick={() => void profile.refetch()}>
+      <div className="grid gap-4">
+        <p className={errorNotice} role="alert">{profile.error?.message || 'Unable to load your profile.'}</p>
+        <button className={secondaryButton} type="button" disabled={profile.isFetching} onClick={() => void profile.refetch()}>
           {profile.isFetching ? 'Retrying…' : 'Try again'}
         </button>
       </div>
@@ -110,9 +110,9 @@ function AccountProfile({ accountId }: { accountId: string }) {
 
   return (
     <>
-      {saved && <p className={styles.success} role="status">Your profile was saved.</p>}
+      {saved && <p className={successNotice} role="status">Your profile was saved.</p>}
       <ProfileDetails profile={profile.data} />
-      <button className={styles.primary} type="button" onClick={() => {
+      <button className={primaryButton} type="button" onClick={() => {
         update.reset()
         setSaved(false)
         setEditing(true)
@@ -128,10 +128,10 @@ export default function PatientProfilePage() {
   const accountId = useSyncExternalStore(accessTokenStore.subscribe, accessTokenStore.getAccountId)
 
   return (
-    <section className={styles.profile}>
+    <section className="grid max-w-4xl gap-5">
       <header>
-        <Link to="/patient/dashboard">Back to patient dashboard</Link>
-        <h1>My profile</h1>
+        <Link className={textLink} to="/patient/dashboard">Back to patient dashboard</Link>
+        <h1 className={pageTitle}>My profile</h1>
       </header>
       {accountId && accountId === user?.userId
         ? <AccountProfile key={accountId} accountId={accountId} />

@@ -6,7 +6,7 @@ import {
   appointmentRequestService, appointmentRequestsKey,
   type AppointmentRequestStatus, type ProposalAction, type ProposalSlot,
 } from '../services/appointmentRequestService'
-import styles from '../AppointmentRequests.module.scss'
+import { errorNotice, field, panel, primaryButton, secondaryButton, sectionTitle } from '@/components/uiClasses'
 
 function dateTime(value: string, timeZone: string | null) {
   const options = { dateStyle: 'medium', timeStyle: 'short' } as const
@@ -19,7 +19,7 @@ function dateTime(value: string, timeZone: string | null) {
 
 function SlotDetails({ slot }: { slot: ProposalSlot }) {
   return (
-    <dl className={styles.details}>
+    <dl className="grid gap-4 text-sm sm:grid-cols-2 [&_dt]:font-semibold [&_dd]:mt-1 [&_dd]:wrap-anywhere [&_dd]:text-muted">
       <div><dt>Facility</dt><dd>{slot.facility}</dd></div>
       <div><dt>Doctor</dt><dd>{slot.doctor}</dd></div>
       {slot.nurse && <div><dt>Nurse</dt><dd>{slot.nurse}</dd></div>}
@@ -75,9 +75,9 @@ export default function AppointmentProposalResponse({ accountId, current, action
 
   if (current.appointment) {
     return (
-      <section className={styles.card}>
-        <h2>Confirmed appointment</h2>
-        <p className={styles.reference}>Confirmation reference {current.appointment.appointmentId}</p>
+      <section className={panel + ' space-y-3'}>
+        <h2 className={sectionTitle}>Confirmed appointment</h2>
+        <p className="wrap-anywhere text-xs text-muted">Confirmation reference {current.appointment.appointmentId}</p>
         <SlotDetails slot={current.appointment.slot} />
       </section>
     )
@@ -89,36 +89,36 @@ export default function AppointmentProposalResponse({ accountId, current, action
   const disabled = mutation.isPending || !actionsEnabled
 
   return (
-    <section className={styles.card} aria-busy={mutation.isPending}>
-      <h2>Proposed appointment</h2>
+    <section className={panel + ' space-y-3'} aria-busy={mutation.isPending}>
+      <h2 className={sectionTitle}>Proposed appointment</h2>
       <SlotDetails slot={proposal.slot} />
-      <p>Proposal expiry {dateTime(proposal.expiresAt, proposal.slot.facilityTimeZone)}</p>
+      <p className="text-sm text-muted">Proposal expiry {dateTime(proposal.expiresAt, proposal.slot.facilityTimeZone)}</p>
       {expired && proposal.canAccept && <p role="status">This proposal has expired.</p>}
       {proposal.rejectionReason && <p>Rejection reason {proposal.rejectionReason}</p>}
-      {mutation.isError && <p role="alert">{mutation.error.code === 'confirmation_outcome_unknown'
+      {mutation.isError && <p className={errorNotice} role="alert">{mutation.error.code === 'confirmation_outcome_unknown'
         ? 'Confirmation could not be verified. Check the refreshed request status before trying again.'
         : mutation.error.message || 'Unable to submit your response.'}</p>}
       {mutation.isPending && <p role="status">Submitting your response…</p>}
       {(proposal.canAccept && !expired || proposal.canRequestAnotherSlot) && (
-        <div className={styles.actions}>
-          {proposal.canAccept && !expired && <button type="button" className={styles.primary} disabled={disabled}
+        <div className="flex flex-wrap items-center gap-2">
+          {proposal.canAccept && !expired && <button type="button" className={primaryButton} disabled={disabled}
             onClick={() => submit({ type: 'accept' })}>Accept proposal</button>}
-          {proposal.canRequestAnotherSlot && <button type="button" disabled={disabled}
+          {proposal.canRequestAnotherSlot && <button className={secondaryButton} type="button" disabled={disabled}
             onClick={() => submit({ type: 'request-another-slot' })}>Request another slot</button>}
         </div>
       )}
       {proposal.canReject && !expired && (
-        <form onSubmit={(event) => {
+        <form className="grid gap-3 border-t border-line pt-4" onSubmit={(event) => {
           event.preventDefault()
           if (reason.trim()) submit({ type: 'reject', reason })
         }}>
-          <label className={styles.field}>
+          <label className="grid min-w-0 gap-1.5 text-sm font-medium">
             Reason for rejecting
-            <textarea value={reason} maxLength={500} required disabled={disabled}
+            <textarea className={field + ' h-24 resize-y'} value={reason} maxLength={500} required disabled={disabled}
               onChange={(event) => setReason(event.target.value)} />
           </label>
-          <div className={styles.actions}>
-            <button type="submit" disabled={disabled || !reason.trim()}>Reject proposal</button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button className={secondaryButton} type="submit" disabled={disabled || !reason.trim()}>Reject proposal</button>
           </div>
         </form>
       )}

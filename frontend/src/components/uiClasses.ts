@@ -1,0 +1,15 @@
+const buttonBase = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60'
+
+export const primaryButton = buttonBase + ' bg-brand text-white enabled:hover:bg-brand-dark'
+export const secondaryButton = buttonBase + ' border border-line bg-white text-ink enabled:hover:bg-brand-soft'
+export const primaryLink = buttonBase + ' bg-brand text-white hover:bg-brand-dark'
+export const textLink = 'font-semibold text-brand underline-offset-4 hover:underline'
+
+export const panel = 'min-w-0 rounded-xl border border-line bg-white p-4 sm:p-6'
+export const linkedPanel = panel + ' block hover:border-brand hover:bg-brand-soft/30'
+export const pageTitle = 'text-2xl font-semibold tracking-tight sm:text-3xl'
+export const sectionTitle = 'text-lg font-semibold tracking-tight text-ink'
+export const field = 'block min-h-11 w-full min-w-0 rounded-lg border border-slate-500 bg-white px-3 py-2 text-sm text-ink placeholder:text-muted disabled:bg-slate-100 aria-invalid:border-red-600'
+export const errorNotice = 'rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900'
+export const successNotice = 'rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900'
+export const badge = 'inline-flex w-fit items-center rounded-full bg-brand-soft px-2.5 py-1 text-xs font-semibold text-brand-dark'

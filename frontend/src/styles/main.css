@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #f7f8f5;
+  --color-ink: #172c31;
+  --color-muted: #50646a;
+  --color-line: #dbe4e0;
+  --color-brand: #086657;
+  --color-brand-dark: #08493f;
+  --color-brand-soft: #e4f2ec;
+  --color-sidebar: #102e2b;
+}
+
+@layer base {
+  body {
+    min-height: 100vh;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid #168674;
+    outline-offset: 3px;
+  }
+}

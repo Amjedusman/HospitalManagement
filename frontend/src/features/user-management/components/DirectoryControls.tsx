@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react'
-import styles from '../UserManagement.module.scss'
+import { errorNotice, field, secondaryButton } from '@/components/uiClasses'
 
 export function DirectorySearch({ search, onSearch }: { search: string; onSearch: (search: string) => void }) {
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -7,12 +7,12 @@ export function DirectorySearch({ search, onSearch }: { search: string; onSearch
     onSearch(String(new FormData(event.currentTarget).get('search') ?? ''))
   }
   return (
-    <form className={styles.search} onSubmit={submit} role="search">
+    <form className="flex flex-wrap items-end gap-2 [&_label]:grid [&_label]:min-w-0 [&_label]:flex-[1_1_16rem] [&_label]:gap-1 [&_label]:text-sm [&_label]:font-medium" onSubmit={submit} role="search">
       <label>Search by name or email
-        <input key={search} name="search" type="search" defaultValue={search} maxLength={100} />
+        <input className={field} key={search} name="search" type="search" defaultValue={search} maxLength={100} />
       </label>
-      <button className={styles.secondary} type="submit">Search</button>
-      {search && <button className={styles.secondary} onClick={() => onSearch('')} type="button">Clear</button>}
+      <button className={secondaryButton} type="submit">Search</button>
+      {search && <button className={secondaryButton} onClick={() => onSearch('')} type="button">Clear</button>}
     </form>
   )
 }
@@ -21,12 +21,12 @@ export function DirectoryPagination({ page, hasMore, onPage }: {
   page: number; hasMore: boolean; onPage: (page: number) => void
 }) {
   return (
-    <nav aria-label="Directory pagination" className={styles.pagination}>
-      <button className={styles.secondary} type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+    <nav aria-label="Directory pagination" className="flex flex-wrap items-center justify-end gap-3 text-sm text-muted">
+      <button className={secondaryButton} type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
         Previous
       </button>
       <span aria-live="polite">Page {page}</span>
-      <button className={styles.secondary} type="button" disabled={!hasMore} onClick={() => onPage(page + 1)}>
+      <button className={secondaryButton} type="button" disabled={!hasMore} onClick={() => onPage(page + 1)}>
         Next
       </button>
     </nav>
@@ -35,9 +35,9 @@ export function DirectoryPagination({ page, hasMore, onPage }: {
 
 export function DirectoryError({ retry }: { retry: () => void }) {
   return (
-    <div className={styles.error} role="alert">
+    <div className={errorNotice} role="alert">
       <p>The directory could not be loaded.</p>
-      <button className={styles.secondary} type="button" onClick={retry}>Retry</button>
+      <button className={secondaryButton} type="button" onClick={retry}>Retry</button>
     </div>
   )
 }

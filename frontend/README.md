@@ -1,75 +1,47 @@
-# React + TypeScript + Vite
+# Healix frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Healix is the patient and workforce portal for the Hospital Management application. It uses React 19, TypeScript, Vite, Tailwind CSS v4, Lucide React, React Router, Axios, and TanStack Query.
 
-Currently, two official plugins are available:
+## Task and scope
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+The Healix redesign covers the public pages, sign-in, shared navigation, and the existing Patient, Doctor, Nurse, Staff Member, and Administrator screens. It changes frontend presentation and reuses the appointment history endpoint for the Patient dashboard's latest-request panel. Routes, permissions, request and response contracts, scheduling, and triage policy follow the existing project design.
 
-## React Compiler
+## Inspect first
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Start with `src/main.tsx`, `src/app/router/AppRouter.tsx`, and `src/app/layouts/` to see how the app starts, routes users, and renders pages. Feature folders contain forms, pages, and API calls. `src/services/api/` contains the existing API client and endpoint definitions. The styling migration covered the shared layouts, sign-in form, patient profile and dashboard, appointment requests, and staff and administrator user management.
 
-## Expanding the ESLint configuration
+## Implementation conventions
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+- Write Tailwind utility classes directly in JSX. Define shared design tokens in `src/styles/main.css` and use the few repeated utility strings in `src/components/uiClasses.ts` for common controls and surfaces.
+- Keep component props and state descriptive. Use existing native labels, fieldsets, links, buttons, and tables. Import interface icons from Lucide React and keep meaningful action text visible or available to assistive technology.
+- Keep React Router, Axios, and TanStack Query logic in the existing locations. Add a shared component when several screens use the same markup. Keep validation and server decisions out of presentational components.
+- Use inline feedback, lists, tables, and counts for the portal's existing data. The mobile navigation drawer uses a native dialog. Facility seeding uses its existing confirmation.
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+## Developer verification
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+Run the existing Development API with synthetic accounts. Set the frontend API address using `.env.example` if needed and allow the frontend origin in the API. Use a facility with eligible resources and availability and a visit type with an existing proposal policy for the proposal checks.
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+cd frontend
+npm ci
+npm run build
+npm run lint
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+| Area | Steps and expected result |
+| --- | --- |
+| Public and sign-in | Open the home, sign-in and unknown routes. Check the Healix title and favicon, password visibility, invalid credentials, loading feedback, and successful sign-in. |
+| Routing and account | Sign in as each of the five roles. Open its dashboard and direct nested routes, refresh, and use browser history. Try a route belonging to another role, then sign out and refresh. Access remains role-restricted and a protected link reached before sign-in returns to its original destination after sign-in. |
+| Patient profile | Open the profile, edit a permitted field, save, and reload. The persisted value appears. Cancel an edit and trigger a validation error to check feedback. |
+| Patient requests | Open the dashboard and request list with and without data. Save and resume a draft, use the keyboard to navigate catalogue results, exercise facility and department filters, and submit. Check timeout recovery when a response is delayed and verify history before retrying. |
+| Status and proposals | Open a completed, pending, and synthetic emergency request. Check the server-provided status, emergency guidance with 112, and availability feedback. With eligible synthetic offers, accept, reject, and request another slot on separate requests. Reopen each request and confirm its saved outcome. |
+| Doctor and Nurse | Verify each dashboard shows its own role and signed-in account, the dashboard link stays within the correct role, and the account menu signs out. |
+| Staff Member | Search and paginate the patient directory. Register a synthetic patient, then find the new patient in the directory. Try a duplicate account to check the registration error. |
+| Administrator | Open each of the five user categories and an individual detail page. Register one synthetic account for each role, including clinician facility selection. Verify counts, search, pagination, loading, empty results, and retry feedback. |
+| Facilities | Open the facility list and detail page. Review doctors, nurses, and rooms. Cancel seed confirmation once, then confirm and check pending feedback, created and skipped slot counts, and an error response. |
+| Responsive and accessibility | Check at 320px, 768px, and desktop widths. Use Tab, Shift+Tab, and Escape across navigation and forms. Check focus return from the drawer, collapsed navigation labels, long text, scrollable tables, reduced motion, and status feedback. |
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Completion and verification status
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
+Tailwind and Lucide are configured, and the frontend source has been reviewed for SCSS references and route coverage. Build, lint, automated tests, and browser verification are pending developer execution. This task has no backend or database changes.
