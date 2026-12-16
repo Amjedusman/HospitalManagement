@@ -729,7 +729,8 @@ public sealed class TriageTests
         return new AppointmentRequest(patientId,
             new VisitDetails(new VisitSelections(new([reason], null), new(symptoms, symptomsOther)), 5, null, VisitType.Consultation),
             new ClinicalContext(new ClinicalContextSelections(empty, empty, new AllergyReport(allergyStatus, empty))),
-            new AppointmentPreferences(), TriageConsent.Granted());
+            new AppointmentPreferences(preferredFacilityId: Guid.NewGuid(), preferredDoctorId: Guid.NewGuid(),
+                department: "General Medicine"), TriageConsent.Granted());
     }
 
     private static TriageOptions FixtureOptions()
@@ -817,12 +818,12 @@ public sealed class TriageTests
 
             var offer = _request.Proposal!;
             var appointment = new HospitalManagement.Domain.Appointments.Aggregates.Appointment(_patient.Id,
-                offer.DoctorId, offer.FacilityId, offer.RoomId, new(offer.Start, offer.End), "Fixture", requestId, offer.NurseId);
+                offer.DoctorId, offer.FacilityId, offer.RoomId, new(offer.Start, offer.End), "Fixture", VisitType.Consultation, requestId, offer.NurseId);
             appointment.Confirm();
             return Task.FromResult<HospitalManagement.Domain.Appointments.Aggregates.Appointment?>(appointment);
         }
 
-        public Task<ProposalSlotSummary> ReadSlotAsync(Guid facilityId, Guid doctorId, Guid? nurseId, Guid? roomId,
+        public Task<ProposalSlotSummary> ReadSlotAsync(Guid facilityId, Guid? doctorId, Guid? nurseId, Guid? roomId,
             DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken) =>
             Task.FromResult(new ProposalSlotSummary("Facility", "Doctor", null, null, "Etc/UTC", start, end));
 

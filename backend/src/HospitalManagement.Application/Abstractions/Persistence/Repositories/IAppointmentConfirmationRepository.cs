@@ -6,7 +6,7 @@ namespace HospitalManagement.Application.Abstractions.Persistence.Repositories;
 public interface IAppointmentConfirmationRepository
 {
     Task<Appointment?> FindLinkedAsync(Guid requestId, CancellationToken cancellationToken);
-    Task<ProposalSlotSummary> ReadSlotAsync(Guid facilityId, Guid doctorId, Guid? nurseId, Guid? roomId,
+    Task<ProposalSlotSummary> ReadSlotAsync(Guid facilityId, Guid? doctorId, Guid? nurseId, Guid? roomId,
         DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken);
     Task<AppointmentProposalResponse?> RecoverConfirmationAsync(Guid patientId, Guid requestId, CancellationToken cancellationToken);
 }

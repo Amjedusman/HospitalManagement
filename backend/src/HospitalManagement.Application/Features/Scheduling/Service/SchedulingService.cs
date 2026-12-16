@@ -42,7 +42,7 @@ internal sealed class SchedulingService(
     public async Task<SchedulingValidationResult> ValidateAndStageAsync(
         Appointment appointment, VisitSchedulingRequirements requirements, CancellationToken cancellationToken)
     {
-        if (appointment.Status is not (AppointmentStatus.Scheduled or AppointmentStatus.Confirmed) ||
+        if (appointment.VisitType != requirements.VisitType || appointment.Status is not (AppointmentStatus.Scheduled or AppointmentStatus.Confirmed) ||
             appointment.Schedule.Start.Offset != TimeSpan.Zero || appointment.Schedule.End.Offset != TimeSpan.Zero)
         {
             return new(SchedulingFailure.InvalidCandidate);
@@ -109,28 +109,38 @@ internal sealed class SchedulingService(
         if (!await repository.FacilityExistsAsync(resources.FacilityId, cancellationToken))
             return new(SchedulingFailure.UnsuitableResource, "Facility");
 
-        if (requirements.DoctorDepartment is not null && resources.FacilityId != requirements.RequiredFacilityId)
+        if (requirements.RequiredFacilityId is { } requiredFacilityId && resources.FacilityId != requiredFacilityId)
         {
             return new(SchedulingFailure.UnsuitableResource, "Facility");
         }
 
-        var doctor = await repository.FindDoctorAsync(resources.DoctorId, cancellationToken);
-        if (doctor is null || (requirements.DoctorDepartment is { } department &&
-            !string.Equals(doctor.Department.Trim(), department, StringComparison.OrdinalIgnoreCase)) ||
-            (requirements.DoctorSpecialty is { } doctorSpecialty &&
-            !DoctorSuitabilityRule.IsSuitableFor(doctor, doctorSpecialty)))
+        if (requirements.RequiresDoctor)
         {
-            return new(SchedulingFailure.UnsuitableResource, "Doctor");
-        }
+            if (resources.DoctorId is not { } doctorId)
+                return new(SchedulingFailure.RequiredResourceMissing, "Doctor");
 
-        if (!await repository.HasDoctorAssignmentAsync(resources.FacilityId, resources.DoctorId, cancellationToken))
+            var doctor = await repository.FindDoctorAsync(doctorId, cancellationToken, activeOnly: true);
+            if (doctor is null || (requirements.DoctorDepartment is { } department &&
+                !string.Equals(doctor.Department.Trim(), department, StringComparison.OrdinalIgnoreCase)) ||
+                (requirements.DoctorSpecialty is { } doctorSpecialty &&
+                !DoctorSuitabilityRule.IsSuitableFor(doctor, doctorSpecialty)))
+            {
+                return new(SchedulingFailure.UnsuitableResource, "Doctor");
+            }
+
+            if (!await repository.HasDoctorAssignmentAsync(resources.FacilityId, doctorId, cancellationToken))
+            {
+                return new(SchedulingFailure.ClinicianNotAssigned, "Doctor");
+            }
+        }
+        else if (resources.DoctorId.HasValue)
         {
-            return new(SchedulingFailure.ClinicianNotAssigned, "Doctor");
+            return new(SchedulingFailure.InvalidCandidate, "Doctor");
         }
 
         if (resources.NurseId is { } nurseId)
         {
-            var nurse = await repository.FindNurseAsync(nurseId, cancellationToken);
+            var nurse = await repository.FindNurseAsync(nurseId, cancellationToken, activeOnly: true);
             if (nurse is null || (requirements.NurseSpecialty is { } nurseSpecialty &&
                 !NurseSuitabilityRule.IsSuitableFor(nurse, nurseSpecialty)))
             {

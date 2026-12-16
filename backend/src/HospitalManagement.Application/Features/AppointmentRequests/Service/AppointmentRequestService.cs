@@ -263,7 +263,7 @@ internal sealed class AppointmentRequestService(
                 !await _appointmentPreferenceRepository.MatchesDoctorAsync(facilityId, department, doctorId, cancellationToken))
                 return new(AppointmentRequestOutcome.Invalid, Errors: new Dictionary<string, string[]>
                 {
-                    ["appointmentPreferences.preferredDoctorId"] = ["Select a doctor assigned to this facility and department."]
+                    ["appointmentPreferences.preferredDoctorId"] = ["Select an active doctor assigned to this facility and department."]
                 });
         }
 

@@ -112,6 +112,7 @@ internal sealed class AppointmentProposalResponseService(
                             request.LatestTriageDecision) is not { } band || band == UrgencyBand.Emergency ||
                         request.VisitDetails.VisitType is not { } visitType ||
                         !AppointmentProposalPolicy.TryReadRequirements(options, visitType, out var requirements, out var duration, band) ||
+                        proposal.DoctorId.HasValue != requirements.RequiresDoctor ||
                         proposal.End - proposal.Start != duration)
                         return new(ProposalResponseOutcome.SlotUnavailable);
 
@@ -121,7 +122,7 @@ internal sealed class AppointmentProposalResponseService(
                         return new(ProposalResponseOutcome.InvalidState);
 
                     appointment = new Appointment(patient.Id, proposal.DoctorId, proposal.FacilityId, proposal.RoomId,
-                        new(proposal.Start, proposal.End), storedReason, request.Id, proposal.NurseId);
+                        new(proposal.Start, proposal.End), storedReason, visitType, request.Id, proposal.NurseId);
                     var constraints = AppointmentProposalPolicy.ApplyPreferences(requirements, request.AppointmentPreferences);
                     var candidate = new SchedulingCandidate(SchedulingResources.From(appointment), appointment.Schedule, constraints);
                     var priority = await arbitration.LockAndCheckAsync(candidate, band, cancellationToken);

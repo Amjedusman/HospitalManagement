@@ -14,6 +14,7 @@ using HospitalManagement.Domain.Scheduling.Availability.Enums;
 using HospitalManagement.Domain.Scheduling.Facilities.Aggregates;
 using HospitalManagement.Domain.Scheduling.Facilities.Entities;
 using HospitalManagement.Domain.Scheduling.Rooms.Aggregates;
+using HospitalManagement.Domain.Scheduling.Rooms.Enums;
 using HospitalManagement.Infrastructure.Persistence.Context;
 using Microsoft.EntityFrameworkCore;
 
@@ -30,9 +31,9 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
 
         var keys = new List<(int First, int Second)>
         {
-            LockKey("patient", resources.PatientId),
-            LockKey("doctor", resources.DoctorId)
+            LockKey("patient", resources.PatientId)
         };
+        if (resources.DoctorId is { } doctorId) keys.Add(LockKey("doctor", doctorId));
         if (resources.NurseId is { } nurseId)
         {
             keys.Add(LockKey("nurse", nurseId));
@@ -64,7 +65,7 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
         foreach (var resource in resources)
         {
             keys.Add(LockKey("patient", resource.PatientId));
-            keys.Add(LockKey("doctor", resource.DoctorId));
+            if (resource.DoctorId is { } doctorId) keys.Add(LockKey("doctor", doctorId));
             if (resource.NurseId is { } nurseId) keys.Add(LockKey("nurse", nurseId));
             if (resource.RoomId is { } roomId) keys.Add(LockKey("room", roomId));
         }
@@ -103,11 +104,13 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
     public Task<bool> PatientExistsAsync(Guid patientId, CancellationToken cancellationToken) =>
         db.Patients.AnyAsync(patient => patient.Id == patientId, cancellationToken);
 
-    public Task<Doctor?> FindDoctorAsync(Guid doctorId, CancellationToken cancellationToken) =>
-        db.Doctors.AsNoTracking().SingleOrDefaultAsync(doctor => doctor.Id == doctorId, cancellationToken);
+    public Task<Doctor?> FindDoctorAsync(Guid doctorId, CancellationToken cancellationToken, bool activeOnly = false) =>
+        db.Doctors.AsNoTracking().SingleOrDefaultAsync(doctor => doctor.Id == doctorId &&
+            (!activeOnly || db.UserAccounts.Any(account => account.Id == doctor.UserAccountId && account.IsActive)), cancellationToken);
 
-    public Task<Nurse?> FindNurseAsync(Guid nurseId, CancellationToken cancellationToken) =>
-        db.Nurses.AsNoTracking().SingleOrDefaultAsync(nurse => nurse.Id == nurseId, cancellationToken);
+    public Task<Nurse?> FindNurseAsync(Guid nurseId, CancellationToken cancellationToken, bool activeOnly = false) =>
+        db.Nurses.AsNoTracking().SingleOrDefaultAsync(nurse => nurse.Id == nurseId &&
+            (!activeOnly || db.UserAccounts.Any(account => account.Id == nurse.UserAccountId && account.IsActive)), cancellationToken);
 
     public Task<Room?> FindRoomAsync(Guid roomId, CancellationToken cancellationToken) =>
         db.Rooms.AsNoTracking().SingleOrDefaultAsync(room => room.Id == roomId, cancellationToken);
@@ -139,7 +142,7 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
         bool atSelectedFacilityOnly = false)
     {
         var hasPatient = resources.PatientId != Guid.Empty;
-        var hasDoctor = resources.DoctorId != Guid.Empty;
+        var hasDoctor = resources.DoctorId.HasValue;
         var hasNurse = resources.NurseId.HasValue;
         var hasRoom = resources.RoomId.HasValue;
         return OverlappingAppointments(interval).AnyAsync(appointment =>
@@ -157,16 +160,19 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
 
     public async Task<FacilitySchedulingResources> FindFacilityResourcesAsync(
         Guid facilityId, bool needsNurse, bool needsRoom, CancellationToken cancellationToken,
-        string? doctorDepartment = null)
+        string? doctorDepartment = null, bool needsDoctor = true, RoomType? roomType = null)
     {
-        var doctors = await AssignedDoctors(facilityId, doctorDepartment)
-            .OrderBy(doctor => doctor.Id).Select(doctor => doctor.Id).ToListAsync(cancellationToken);
+        List<Guid> doctors = needsDoctor
+            ? await AssignedDoctors(facilityId, doctorDepartment)
+                .OrderBy(doctor => doctor.Id).Select(doctor => doctor.Id).ToListAsync(cancellationToken)
+            : [];
         List<Guid> nurses = needsNurse
             ? await db.Set<NurseFacilityAssignment>().Where(row => row.FacilityId == facilityId)
                 .OrderBy(row => row.NurseId).Select(row => row.NurseId).ToListAsync(cancellationToken)
             : [];
         List<Guid> rooms = needsRoom
-            ? await db.Rooms.Where(row => row.FacilityId == facilityId && row.IsActive)
+            ? await db.Rooms.Where(row => row.FacilityId == facilityId && row.IsActive &&
+                (roomType == null || row.RoomType == roomType))
                 .OrderBy(row => row.Id).Select(row => row.Id).ToListAsync(cancellationToken)
             : [];
         return new(doctors, nurses, rooms);
@@ -189,7 +195,7 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
         var nurses = resources.NurseIds.ToArray();
         var rooms = resources.RoomIds.ToArray();
         return await OverlappingAppointments(interval)
-            .Where(item => item.PatientId == patientId || doctors.Contains(item.DoctorId) ||
+            .Where(item => item.PatientId == patientId || (item.DoctorId.HasValue && doctors.Contains(item.DoctorId.Value)) ||
                 (item.NurseId.HasValue && nurses.Contains(item.NurseId.Value)) ||
                 (item.RoomId.HasValue && rooms.Contains(item.RoomId.Value)))
             .Select(item => new OccupiedSchedulingInterval(

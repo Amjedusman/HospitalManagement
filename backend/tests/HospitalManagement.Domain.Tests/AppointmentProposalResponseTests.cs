@@ -41,7 +41,8 @@ public sealed class AppointmentProposalResponseTests
         var request = new AppointmentRequest(Guid.NewGuid(),
             new(new VisitSelections(reason, reason), visitType: VisitType.Consultation),
             new(new ClinicalContextSelections(empty, empty, new AllergyReport(AllergyReportStatus.NoKnownAllergies, empty))),
-            new AppointmentPreferences(), TriageConsent.Granted());
+            new AppointmentPreferences(preferredFacilityId: Guid.NewGuid(), preferredDoctorId: Guid.NewGuid(),
+                department: "General Medicine"), TriageConsent.Granted());
         request.Submit();
         request.StartValidation();
         request.RecordValidationOutcome(true);

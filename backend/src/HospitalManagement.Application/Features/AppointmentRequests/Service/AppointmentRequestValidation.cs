@@ -3,6 +3,7 @@ using HospitalManagement.Application.Abstractions.Persistence.Repositories;
 using HospitalManagement.Domain.AppointmentRequests.Aggregates;
 using HospitalManagement.Application.Features.AppointmentRequests.DTO.Requests;
 using HospitalManagement.Domain.AppointmentRequests.Enums;
+using HospitalManagement.Domain.AppointmentRequests.Rules;
 using HospitalManagement.Domain.AppointmentRequests.ValueObjects;
 using HospitalManagement.Domain.PortalConfiguration.Rules;
 using HospitalManagement.Domain.PortalConfiguration.ValueObjects;
@@ -89,9 +90,10 @@ internal sealed class AppointmentRequestValidation
 
         var timeOfDay = EnumName<PreferredTimeOfDay>(
             preferences?.PreferredTimeOfDay, "appointmentPreferences.preferredTimeOfDay");
-        var doctorId = PreferenceId(preferences?.PreferredDoctorId, "appointmentPreferences.preferredDoctorId");
+        var doctorlessVisit = visitType is { } type && !VisitTypeResourceRule.RequiresDoctor(type);
+        var doctorId = doctorlessVisit ? null : PreferenceId(preferences?.PreferredDoctorId, "appointmentPreferences.preferredDoctorId");
         var facilityId = PreferenceId(preferences?.PreferredFacilityId, "appointmentPreferences.preferredFacilityId");
-        var department = preferences?.Department?.Trim();
+        var department = doctorlessVisit ? null : preferences?.Department?.Trim();
         if (department?.Length == 0) department = null;
         if (department?.Length > HospitalManagement.Domain.HealthcareProfessionals.Doctors.Aggregates.Doctor.DepartmentMaxLength)
             Add("appointmentPreferences.department", "Enter a department of 100 characters or fewer.");
@@ -102,8 +104,13 @@ internal sealed class AppointmentRequestValidation
         {
             if (!facilityId.HasValue)
                 Add("appointmentPreferences.preferredFacilityId", "Select a facility.");
-            if (department is null)
-                Add("appointmentPreferences.department", "Select a department.");
+            if (!doctorlessVisit && visitType.HasValue)
+            {
+                if (department is null)
+                    Add("appointmentPreferences.department", "Select a department.");
+                if (!doctorId.HasValue && !_errors.ContainsKey("appointmentPreferences.preferredDoctorId"))
+                    Add("appointmentPreferences.preferredDoctorId", "Select a doctor.");
+            }
             CheckBookingDate(earliest, earliestField, rules, now);
             CheckBookingDate(latest, latestField, rules, now);
             if (input.TriageConsentGranted != true)

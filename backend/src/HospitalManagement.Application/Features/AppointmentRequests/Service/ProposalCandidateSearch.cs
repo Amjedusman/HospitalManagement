@@ -66,26 +66,30 @@ internal sealed class ProposalCandidateSearch(
 
         var coverageWindow = new AppointmentSchedule(first, last.Add(duration).AddMinutes(30));
         requirements = AppointmentProposalPolicy.ApplyPreferences(requirements, preferences);
+        if (requirements.RequiredFacilityId is not { } selectedFacilityId)
+            return new(null, ProposalGenerationOutcome.ValidationFailed, "preferred_facility_missing");
+
         var facilities = await repository.ListFacilitiesAsync(cancellationToken);
         SchedulingCandidate? best = null;
         ProposalSearchResult? undiscovered = null;
         foreach (var facility in facilities)
         {
             var facilityId = facility.Id;
-            if (requirements.DoctorDepartment is not null && facilityId != requirements.RequiredFacilityId)
+            if (facilityId != selectedFacilityId)
                 continue;
 
             var assigned = await repository.FindFacilityResourcesAsync(
                 facilityId, requirements.RequiresNurse, requirements.RequiresRoom, cancellationToken,
-                requirements.DoctorDepartment);
-            if (assigned.DoctorIds.Count == 0 || (requirements.RequiresNurse && assigned.NurseIds.Count == 0) ||
+                requirements.DoctorDepartment, requirements.RequiresDoctor, requirements.RoomType);
+            if ((requirements.RequiresDoctor && assigned.DoctorIds.Count == 0) || (requirements.RequiresNurse && assigned.NurseIds.Count == 0) ||
                 (requirements.RequiresRoom && assigned.RoomIds.Count == 0))
             {
                 continue;
             }
 
-            var doctors = await ReadResourceWindowsAsync(
-                facilityId, AvailabilityResourceType.Doctor, assigned.DoctorIds, coverageWindow, cancellationToken);
+            IReadOnlyList<ResourceWindows> doctors = requirements.RequiresDoctor
+                ? await ReadResourceWindowsAsync(facilityId, AvailabilityResourceType.Doctor, assigned.DoctorIds, coverageWindow, cancellationToken)
+                : [ResourceWindows.Unneeded];
             IReadOnlyList<ResourceWindows> nurses = requirements.RequiresNurse
                 ? await ReadResourceWindowsAsync(facilityId, AvailabilityResourceType.Nurse, assigned.NurseIds, coverageWindow, cancellationToken)
                 : [ResourceWindows.Unneeded];
@@ -102,8 +106,9 @@ internal sealed class ProposalCandidateSearch(
             foreach (var room in rooms)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var resources = new SchedulingResources(patientId, facilityId, doctor.Id!.Value, nurse.Id, room.Id);
-                foreach (var start in doctor.Starts)
+                var resources = new SchedulingResources(patientId, facilityId, doctor.Id, nurse.Id, room.Id);
+                var startingResource = requirements.RequiresDoctor ? doctor : room;
+                foreach (var start in startingResource.Starts)
                 {
                     if (start < first || start > last)
                     {
@@ -198,7 +203,7 @@ internal sealed class ProposalCandidateSearch(
     }
 
     private static int CountMatches(SchedulingResources resources, AppointmentPreferences preferences) =>
-        (resources.DoctorId == preferences.PreferredDoctorId ? 1 : 0) +
+        (resources.DoctorId.HasValue && resources.DoctorId == preferences.PreferredDoctorId ? 1 : 0) +
         (resources.FacilityId == preferences.PreferredFacilityId ? 1 : 0);
 
     private static DateTimeOffset UtcMidnight(DateOnly date) => new(date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));

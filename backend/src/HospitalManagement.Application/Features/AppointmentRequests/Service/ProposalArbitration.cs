@@ -56,7 +56,7 @@ internal sealed class ProposalArbitration(
             if (request.Status != AppointmentRequestStatus.ProposalSent || request.AnotherSlotRequestedAt.HasValue ||
                 request.Proposal is not { Status: ProposalStatus.Pending } offer || offer.IsExpired(now) ||
                 offer.FacilityId != target.Resources.FacilityId || offer.Start >= target.ProtectedSchedule.End ||
-                (offer.DoctorId != target.Resources.DoctorId &&
+                (!(offer.DoctorId.HasValue && offer.DoctorId == target.Resources.DoctorId) &&
                  !(offer.NurseId.HasValue && offer.NurseId == target.Resources.NurseId) &&
                  !(offer.RoomId.HasValue && offer.RoomId == target.Resources.RoomId)))
                 continue;

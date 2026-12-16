@@ -6,6 +6,7 @@ using HospitalManagement.Domain.AppointmentRequests.Enums;
 using HospitalManagement.Domain.AppointmentRequests.ValueObjects;
 using HospitalManagement.Domain.Appointments.Aggregates;
 using HospitalManagement.Domain.Scheduling.Availability.Enums;
+using HospitalManagement.Domain.Scheduling.Rooms.Enums;
 using HospitalManagement.Domain.Triage.Aggregates;
 using HospitalManagement.Domain.Triage.Enums;
 using HospitalManagement.Domain.Triage.Rules;
@@ -45,7 +46,6 @@ public sealed partial class PostgresSchedulingTests
     public async Task DepartmentFiltersEarlierDoctorsAndVisitCompatibilityDoesNotBlockConfirmation()
     {
         var options = ProposalPolicy();
-        options.VisitTypes["FollowUp"] = options.VisitTypes["Consultation"];
         await using var fixture = await Fixture.CreateAsync(options, laterPreferredDoctor: true,
             otherDoctorDepartment: "Cardiology");
         var owner = fixture.Patients[0].UserAccountId;
@@ -67,17 +67,21 @@ public sealed partial class PostgresSchedulingTests
     }
 
     [PostgresFact]
-    public async Task LegacyRequestCanUseFacilityWithoutListedVisitType()
+    public async Task FollowUpUsesConsultationRoomWithoutBookingNurse()
     {
-        var options = ProposalPolicy();
-        options.VisitTypes["FollowUp"] = options.VisitTypes["Consultation"];
-        await using var fixture = await Fixture.CreateAsync(options);
+        await using var fixture = await Fixture.CreateAsync(ProposalPolicy(), includeNurseAvailability: false);
         var owner = fixture.Patients[0].UserAccountId;
         var requestId = await SeedFinalTriageAsync(fixture, TriageDecision.Routine, UrgencyBand.Routine,
             visitType: VisitType.FollowUp);
 
         Assert.Equal(ProposalGenerationOutcome.Created, (await GenerateAsync(fixture, owner, requestId)).Outcome);
         Assert.Equal(ProposalResponseOutcome.Success, (await AcceptAsync(fixture, owner, requestId)).Outcome);
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalManagementDbContext>();
+        var appointment = await db.Appointments.AsNoTracking().SingleAsync(item => item.AppointmentRequestId == requestId);
+        Assert.Equal(VisitType.FollowUp, appointment.VisitType);
+        Assert.Null(appointment.NurseId);
+        Assert.Equal(TimeSpan.FromMinutes(30), appointment.Schedule.Duration);
     }
 
     [PostgresFact]
@@ -158,7 +162,7 @@ public sealed partial class PostgresSchedulingTests
         await using var fixture = await Fixture.CreateAsync(ProposalPolicy());
         var occupancyEnd = Start.AddMinutes(-23);
         var appointment = new Appointment(fixture.Patients[1].Id, fixture.Doctors[0].Id, fixture.Facility.Id,
-            fixture.Rooms[0].Id, new(Start.AddHours(-1), occupancyEnd), "Occupied scheduling fixture",
+            fixture.Rooms[0].Id, new(Start.AddHours(-1), occupancyEnd), "Occupied scheduling fixture", VisitType.Consultation,
             nurseId: fixture.Nurses[0].Id);
         Assert.True((await TryReserveAsync(fixture, appointment, CancellationToken.None)).IsSchedulable);
 
@@ -193,7 +197,11 @@ public sealed partial class PostgresSchedulingTests
         LifetimeMinutes = "60",
         VisitTypes = new()
         {
-            ["Consultation"] = new() { DurationMinutes = "45", RequiresNurse = "true", RequiresRoom = "true", RoomType = "Consultation" }
+            ["Consultation"] = new() { DurationMinutes = "45", RequiresDoctor = "true", RequiresNurse = "true", RequiresRoom = "true", RoomType = "Consultation" },
+            ["FollowUp"] = new() { DurationMinutes = "30", RequiresDoctor = "true", RequiresNurse = "false", RequiresRoom = "true", RoomType = "Consultation" },
+            ["Lab"] = new() { DurationMinutes = "30", RequiresDoctor = "false", RequiresNurse = "false", RequiresRoom = "true", RoomType = "Laboratory" },
+            ["Immunization"] = new() { DurationMinutes = "30", RequiresDoctor = "false", RequiresNurse = "true", RequiresRoom = "true", RoomType = "Treatment" },
+            ["Procedure"] = new() { DurationMinutes = "60", RequiresDoctor = "true", RequiresNurse = "true", RequiresRoom = "true", RoomType = "Procedure" }
         }
     };
 
@@ -210,11 +218,13 @@ public sealed partial class PostgresSchedulingTests
     {
         var selection = new ClinicalSelection([new(Guid.NewGuid(), "test", "Test")], null);
         var empty = new ClinicalSelection([], null);
+        var requiresDoctor = visitType is not (VisitType.Lab or VisitType.Immunization);
         var request = new AppointmentRequest(fixture.Patients[patientIndex].Id,
             new VisitDetails(new VisitSelections(selection, selection), 1, null, visitType),
             new ClinicalContext(new ClinicalContextSelections(empty, empty, new AllergyReport(AllergyReportStatus.NoKnownAllergies, empty))),
-            new AppointmentPreferences(preferredDate ?? DateOnly.FromDateTime(Start.UtcDateTime), preferredDoctorId: fixture.Doctors[0].Id,
-                preferredFacilityId: fixture.Facility.Id, department: department),
+            new AppointmentPreferences(preferredDate ?? DateOnly.FromDateTime(Start.UtcDateTime),
+                preferredDoctorId: requiresDoctor ? fixture.Doctors[0].Id : null,
+                preferredFacilityId: fixture.Facility.Id, department: requiresDoctor ? department ?? "General Medicine" : null),
             TriageConsent.Granted());
         request.Submit();
         request.StartValidation();

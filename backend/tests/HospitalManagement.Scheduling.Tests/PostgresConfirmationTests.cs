@@ -77,7 +77,7 @@ public sealed partial class PostgresSchedulingTests
         var db = scope.ServiceProvider.GetRequiredService<HospitalManagementDbContext>();
         var offer = (await db.AppointmentRequests.AsNoTracking().SingleAsync(item => item.Id == id)).Proposal!;
         var competitor = new Appointment(fixture.Patients[1].Id, offer.DoctorId, offer.FacilityId,
-            offer.RoomId, new(offer.Start, offer.End), "Competing fixture", nurseId: offer.NurseId);
+            offer.RoomId, new(offer.Start, offer.End), "Competing fixture", VisitType.Consultation, nurseId: offer.NurseId);
         Assert.True((await TryReserveAsync(fixture, competitor, CancellationToken.None)).IsSchedulable);
 
         Assert.Equal(ProposalResponseOutcome.NotFound,

@@ -293,7 +293,9 @@ public sealed partial class PostgresSchedulingTests
     {
         public static async Task<Fixture> CreateAsync(
             AppointmentProposalOptions? proposalOptions = null, bool laterPreferredDoctor = false,
-            Action<IServiceCollection>? configure = null, string otherDoctorDepartment = "General Medicine")
+            Action<IServiceCollection>? configure = null, string otherDoctorDepartment = "General Medicine",
+            RoomType roomType = RoomType.Consultation, bool includeDoctorAvailability = true,
+            bool includeNurseAvailability = true, bool includeRoomAvailability = true)
         {
             var settings = new PortalSettings(new("Scheduling tests", new("scheduling@example.test"), "5551234567"),
                 new(0, 60, 24), new(false, true, false, false, false));
@@ -334,7 +336,7 @@ public sealed partial class PostgresSchedulingTests
                         new(patient.Email, new("5551234567"), null)));
                     doctors.Add(new(doctor.Id, "Test", "Doctor", index == 0 ? "General Medicine" : otherDoctorDepartment));
                     nurses.Add(new(nurse.Id, "Test", "Nurse"));
-                    rooms.Add(new(facility.Id, $"Room {index}", RoomType.Consultation, 4));
+                    rooms.Add(new(facility.Id, $"Room {index}", roomType, 4));
                 }
 
                 db.Facilities.Add(facility);
@@ -345,10 +347,14 @@ public sealed partial class PostgresSchedulingTests
                 db.Rooms.AddRange(rooms);
                 await db.SaveChangesAsync();
 
-                var periods = doctors.SelectMany((doctor, index) =>
-                        Periods(AvailabilityResourceType.Doctor, doctor.Id, laterPreferredDoctor && index == 0))
-                    .Concat(nurses.SelectMany(nurse => Periods(AvailabilityResourceType.Nurse, nurse.Id)))
-                    .Concat(rooms.SelectMany(room => Periods(AvailabilityResourceType.Room, room.Id))).ToArray();
+                var periods = new List<AvailabilityInput>();
+                if (includeDoctorAvailability)
+                    periods.AddRange(doctors.SelectMany((doctor, index) =>
+                        Periods(AvailabilityResourceType.Doctor, doctor.Id, laterPreferredDoctor && index == 0)));
+                if (includeNurseAvailability)
+                    periods.AddRange(nurses.SelectMany(nurse => Periods(AvailabilityResourceType.Nurse, nurse.Id)));
+                if (includeRoomAvailability)
+                    periods.AddRange(rooms.SelectMany(room => Periods(AvailabilityResourceType.Room, room.Id)));
                 var input = new SchedulingProvisioningInput([new(facility.Id,
                     DoctorIds: doctors.Select(doctor => doctor.Id).ToArray(),
                     NurseIds: nurses.Select(nurse => nurse.Id).ToArray(), Availability: periods)]);
@@ -366,7 +372,7 @@ public sealed partial class PostgresSchedulingTests
         public Appointment Appointment(int index, string? shared = null) =>
             new(Patients[shared == "patient" ? 0 : index].Id,
                 Doctors[shared == "doctor" ? 0 : index].Id, Facility.Id,
-                Rooms[shared == "room" ? 0 : index].Id, new(Start, Start.AddHours(1)), "Test appointment",
+                Rooms[shared == "room" ? 0 : index].Id, new(Start, Start.AddHours(1)), "Test appointment", VisitType.Consultation,
                 nurseId: Nurses[shared == "nurse" ? 0 : index].Id);
 
         public async Task ImportAsync(SchedulingProvisioningInput input)

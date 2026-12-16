@@ -93,6 +93,17 @@ public sealed class AppointmentRequest
             throw new AppointmentRequestDomainException("A valid visit type is required before submission.");
         }
 
+        if (!AppointmentPreferences.PreferredFacilityId.HasValue)
+        {
+            throw new AppointmentRequestDomainException("A facility is required before submission.");
+        }
+
+        if (VisitTypeResourceRule.RequiresDoctor(visitType) &&
+            (!AppointmentPreferences.PreferredDoctorId.HasValue || AppointmentPreferences.Department is null))
+        {
+            throw new AppointmentRequestDomainException("A doctor and department are required for this visit type.");
+        }
+
         Status = AppointmentRequestStatus.Submitted;
         SubmittedAt = DateTimeOffset.UtcNow;
         Touch();
@@ -262,6 +273,12 @@ public sealed class AppointmentRequest
         if (proposal is null)
         {
             throw new ArgumentNullException(nameof(proposal));
+        }
+
+        if (VisitDetails.VisitType is not { } visitType ||
+            proposal.DoctorId.HasValue != VisitTypeResourceRule.RequiresDoctor(visitType))
+        {
+            throw new AppointmentRequestDomainException("The proposed doctor assignment must match the visit type.");
         }
 
         if (proposal.Status != ProposalStatus.Pending)

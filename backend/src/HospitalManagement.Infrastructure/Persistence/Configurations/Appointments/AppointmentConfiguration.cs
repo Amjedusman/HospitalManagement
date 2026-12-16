@@ -15,7 +15,8 @@ internal sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appoin
 
         // Cross-aggregate references remain scalar IDs; no navigations or FKs are invented.
         builder.Property(a => a.PatientId).IsRequired().HasColumnName("PatientId");
-        builder.Property(a => a.DoctorId).IsRequired().HasColumnName("DoctorId");
+        builder.Property(a => a.DoctorId).HasColumnName("DoctorId");
+        builder.Property(a => a.VisitType).HasStringEnumConversion();
         builder.Property(a => a.FacilityId).IsRequired().HasColumnName("FacilityId");
         builder.Property(a => a.RoomId).HasColumnName("RoomId");
         builder.Property(a => a.NurseId).HasColumnName("NurseId");

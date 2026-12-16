@@ -28,7 +28,8 @@ internal sealed class AppointmentPreferenceRepository(HospitalManagementDbContex
         var normalized = department.ToUpperInvariant();
         return from assignment in dbContext.Set<DoctorFacilityAssignment>()
                join doctor in dbContext.Doctors.AsNoTracking() on assignment.DoctorId equals doctor.Id
-               where assignment.FacilityId == facilityId && doctor.Department.Trim().ToUpper() == normalized
+               join account in dbContext.UserAccounts on doctor.UserAccountId equals account.Id
+               where account.IsActive && assignment.FacilityId == facilityId && doctor.Department.Trim().ToUpper() == normalized
                select doctor;
     }
 

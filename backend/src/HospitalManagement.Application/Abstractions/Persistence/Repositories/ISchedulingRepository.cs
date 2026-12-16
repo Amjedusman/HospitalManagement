@@ -9,6 +9,7 @@ using HospitalManagement.Domain.Scheduling.Availability.Enums;
 using HospitalManagement.Domain.Scheduling.Facilities.Aggregates;
 using HospitalManagement.Domain.Scheduling.Facilities.Entities;
 using HospitalManagement.Domain.Scheduling.Rooms.Aggregates;
+using HospitalManagement.Domain.Scheduling.Rooms.Enums;
 
 namespace HospitalManagement.Application.Abstractions.Persistence.Repositories;
 
@@ -25,8 +26,8 @@ public interface ISchedulingRepository
     Task<IReadOnlyList<FacilityRoom>> ListFacilityRoomsAsync(Guid facilityId, CancellationToken cancellationToken);
 
     Task<bool> PatientExistsAsync(Guid patientId, CancellationToken cancellationToken);
-    Task<Doctor?> FindDoctorAsync(Guid doctorId, CancellationToken cancellationToken);
-    Task<Nurse?> FindNurseAsync(Guid nurseId, CancellationToken cancellationToken);
+    Task<Doctor?> FindDoctorAsync(Guid doctorId, CancellationToken cancellationToken, bool activeOnly = false);
+    Task<Nurse?> FindNurseAsync(Guid nurseId, CancellationToken cancellationToken, bool activeOnly = false);
     Task<Room?> FindRoomAsync(Guid roomId, CancellationToken cancellationToken);
     Task<bool> HasDoctorAssignmentAsync(Guid facilityId, Guid doctorId, CancellationToken cancellationToken);
     Task<bool> HasNurseAssignmentAsync(Guid facilityId, Guid nurseId, CancellationToken cancellationToken);
@@ -39,7 +40,7 @@ public interface ISchedulingRepository
     Task<IReadOnlyList<FacilityOption>> ListFacilitiesAsync(CancellationToken cancellationToken);
     Task<FacilitySchedulingResources> FindFacilityResourcesAsync(
         Guid facilityId, bool needsNurse, bool needsRoom, CancellationToken cancellationToken,
-        string? doctorDepartment = null);
+        string? doctorDepartment = null, bool needsDoctor = true, RoomType? roomType = null);
     Task<IReadOnlyList<OccupiedSchedulingInterval>> ReadOccupiedIntervalsAsync(
         Guid patientId, FacilitySchedulingResources resources, AppointmentSchedule interval, CancellationToken cancellationToken);
 

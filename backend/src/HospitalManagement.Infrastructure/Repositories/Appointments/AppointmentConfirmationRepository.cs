@@ -16,13 +16,15 @@ internal sealed class AppointmentConfirmationRepository(HospitalManagementDbCont
     public Task<Appointment?> FindLinkedAsync(Guid requestId, CancellationToken cancellationToken) =>
         dbContext.Appointments.AsNoTracking().SingleOrDefaultAsync(item => item.AppointmentRequestId == requestId, cancellationToken);
 
-    public async Task<ProposalSlotSummary> ReadSlotAsync(Guid facilityId, Guid doctorId, Guid? nurseId, Guid? roomId,
+    public async Task<ProposalSlotSummary> ReadSlotAsync(Guid facilityId, Guid? doctorId, Guid? nurseId, Guid? roomId,
         DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken)
     {
         var facility = await dbContext.Facilities.Where(item => item.Id == facilityId)
             .Select(item => new { item.Name, item.TimeZoneId }).SingleOrDefaultAsync(cancellationToken);
-        var doctor = await dbContext.Doctors.Where(item => item.Id == doctorId)
-            .Select(item => item.FirstName + " " + item.LastName).SingleOrDefaultAsync(cancellationToken);
+        var doctor = doctorId is { } doctorKey
+            ? await dbContext.Doctors.Where(item => item.Id == doctorKey)
+                .Select(item => item.FirstName + " " + item.LastName).SingleOrDefaultAsync(cancellationToken) ?? "Assigned doctor"
+            : "Not assigned";
         var nurse = nurseId is { } nurseKey
             ? await dbContext.Nurses.Where(item => item.Id == nurseKey)
                 .Select(item => item.FirstName + " " + item.LastName).SingleOrDefaultAsync(cancellationToken) ?? "Assigned nurse"
@@ -31,7 +33,7 @@ internal sealed class AppointmentConfirmationRepository(HospitalManagementDbCont
             ? await dbContext.Rooms.Where(item => item.Id == roomKey).Select(item => item.Name)
                 .SingleOrDefaultAsync(cancellationToken) ?? "Assigned room"
             : null;
-        return new(facility?.Name ?? "Assigned facility", doctor ?? "Assigned doctor", nurse, room, facility?.TimeZoneId, start, end);
+        return new(facility?.Name ?? "Assigned facility", doctor, nurse, room, facility?.TimeZoneId, start, end);
     }
 
     public async Task<AppointmentProposalResponse?> RecoverConfirmationAsync(

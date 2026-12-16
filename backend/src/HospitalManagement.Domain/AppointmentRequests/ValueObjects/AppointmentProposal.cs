@@ -4,7 +4,7 @@ namespace HospitalManagement.Domain.AppointmentRequests.ValueObjects;
 
 public sealed record AppointmentProposal
 {
-    public Guid DoctorId { get; }
+    public Guid? DoctorId { get; }
     public Guid FacilityId { get; }
     public Guid? RoomId { get; }
     public Guid? NurseId { get; }
@@ -15,7 +15,7 @@ public sealed record AppointmentProposal
     public string? RejectionReason { get; }
 
     public AppointmentProposal(
-        Guid doctorId,
+        Guid? doctorId,
         Guid facilityId,
         Guid? roomId,
         DateTimeOffset start,
@@ -27,7 +27,7 @@ public sealed record AppointmentProposal
     {
         if (doctorId == Guid.Empty)
         {
-            throw new ArgumentException("Doctor id is required.", nameof(doctorId));
+            throw new ArgumentException("Doctor id cannot be empty.", nameof(doctorId));
         }
 
         if (facilityId == Guid.Empty)

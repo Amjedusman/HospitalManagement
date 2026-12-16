@@ -2,6 +2,7 @@ using System.Globalization;
 using HospitalManagement.Application.Features.Scheduling.DTO.Requests;
 using HospitalManagement.Domain.AppointmentRequests.Enums;
 using HospitalManagement.Domain.AppointmentRequests.ValueObjects;
+using HospitalManagement.Domain.AppointmentRequests.Rules;
 using HospitalManagement.Domain.Scheduling.Rooms.Enums;
 using HospitalManagement.Domain.Triage.Enums;
 using HospitalManagement.Domain.Triage.Entities;
@@ -18,7 +19,7 @@ internal static class AppointmentProposalPolicy
         requirements with
         {
             RequiredFacilityId = preferences.PreferredFacilityId,
-            DoctorDepartment = preferences.Department,
+            DoctorDepartment = requirements.RequiresDoctor ? preferences.Department : null,
             RequiresExactSlots = true
         };
 
@@ -44,22 +45,19 @@ internal static class AppointmentProposalPolicy
         requirements = null!;
         duration = TimeSpan.FromMinutes(30);
         if (!Enum.IsDefined(visitType) || !options.VisitTypes.TryGetValue(visitType.ToString(), out var policy) ||
-            policy is null || (band == UrgencyBand.Routine && !TryReadMinutes(policy.DurationMinutes, out duration)) ||
-            !bool.TryParse(policy.RequiresNurse, out var nurse) || !bool.TryParse(policy.RequiresRoom, out var room) ||
-            (policy.DoctorSpecialty is not null && string.IsNullOrWhiteSpace(policy.DoctorSpecialty)) ||
+            policy is null || !TryReadMinutes(policy.DurationMinutes, out var routineDuration) ||
+            !bool.TryParse(policy.RequiresDoctor, out var doctor) || doctor != VisitTypeResourceRule.RequiresDoctor(visitType) ||
+            !bool.TryParse(policy.RequiresNurse, out var nurse) || !bool.TryParse(policy.RequiresRoom, out var room) || !room ||
+            (policy.DoctorSpecialty is not null && (!doctor || string.IsNullOrWhiteSpace(policy.DoctorSpecialty))) ||
             (policy.NurseSpecialty is not null && (!nurse || string.IsNullOrWhiteSpace(policy.NurseSpecialty))))
             return false;
 
-        RoomType? roomType = null;
-        if (policy.RoomType is { } type)
-        {
-            if (!room || !Enum.GetNames<RoomType>().Contains(type, StringComparer.OrdinalIgnoreCase) ||
-                !Enum.TryParse<RoomType>(type, ignoreCase: true, out var parsed))
-                return false;
+        if (policy.RoomType is not { } type ||
+            !Enum.GetNames<RoomType>().Contains(type, StringComparer.OrdinalIgnoreCase) ||
+            !Enum.TryParse<RoomType>(type, ignoreCase: true, out var roomType))
+            return false;
 
-            roomType = parsed;
-        }
-
+        if (band == UrgencyBand.Routine) duration = routineDuration;
         requirements = new(visitType, nurse, room, policy.DoctorSpecialty?.Trim(), policy.NurseSpecialty?.Trim(), roomType);
         return true;
     }

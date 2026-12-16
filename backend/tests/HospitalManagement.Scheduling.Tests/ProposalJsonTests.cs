@@ -23,6 +23,22 @@ public sealed class ProposalJsonTests
     }
 
     [Fact]
+    public void DoctorlessProposalRoundTripsThroughExistingJsonConverter()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var proposal = new AppointmentProposal(null, Guid.NewGuid(), Guid.NewGuid(), now.AddDays(2),
+            now.AddDays(2).AddMinutes(30), now.AddDays(1));
+
+        var json = Write(proposal.Accept());
+        using var document = JsonDocument.Parse(json);
+        Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("doctorId").ValueKind);
+        var accepted = Read(json);
+        Assert.Null(accepted.DoctorId);
+        Assert.Equal(proposal.RoomId, accepted.RoomId);
+        Assert.Equal(ProposalStatus.Accepted, accepted.Status);
+    }
+
+    [Fact]
     public void ProposalTransitionsAndEfConverterPreserveNurse()
     {
         var nurseId = Guid.NewGuid();

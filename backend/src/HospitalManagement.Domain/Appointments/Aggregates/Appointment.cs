@@ -1,3 +1,5 @@
+using HospitalManagement.Domain.AppointmentRequests.Enums;
+using HospitalManagement.Domain.AppointmentRequests.Rules;
 using HospitalManagement.Domain.Appointments.Enums;
 using HospitalManagement.Domain.Appointments.Exceptions;
 using HospitalManagement.Domain.Appointments.Rules;
@@ -9,7 +11,8 @@ public sealed class Appointment
 {
     public Guid Id { get; private set; }
     public Guid PatientId { get; private set; }
-    public Guid DoctorId { get; private set; }
+    public Guid? DoctorId { get; private set; }
+    public VisitType? VisitType { get; private set; }
     public Guid FacilityId { get; private set; }
     public Guid? RoomId { get; private set; }
     public Guid? NurseId { get; private set; }
@@ -31,11 +34,12 @@ public sealed class Appointment
 
     public Appointment(
         Guid patientId,
-        Guid doctorId,
+        Guid? doctorId,
         Guid facilityId,
         Guid? roomId,
         AppointmentSchedule schedule,
         string reasonForVisit,
+        VisitType visitType,
         Guid? appointmentRequestId = null,
         Guid? nurseId = null)
     {
@@ -44,9 +48,14 @@ public sealed class Appointment
             throw new AppointmentDomainException("Patient id is required.");
         }
 
-        if (doctorId == Guid.Empty)
+        if (!Enum.IsDefined(visitType))
         {
-            throw new AppointmentDomainException("Doctor id is required.");
+            throw new AppointmentDomainException("A valid visit type is required.");
+        }
+
+        if (doctorId == Guid.Empty || doctorId.HasValue != VisitTypeResourceRule.RequiresDoctor(visitType))
+        {
+            throw new AppointmentDomainException("The doctor assignment must match the visit type.");
         }
 
         if (facilityId == Guid.Empty)
@@ -76,6 +85,7 @@ public sealed class Appointment
 
         PatientId = patientId;
         DoctorId = doctorId;
+        VisitType = visitType;
         FacilityId = facilityId;
         RoomId = roomId;
         NurseId = nurseId;
