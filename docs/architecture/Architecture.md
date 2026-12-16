@@ -65,7 +65,7 @@ The React and TypeScript frontend uses Vite, React Router, SCSS, a shared Axios 
 
 ## Scheduling and availability
 
-Availability rows define bookable UTC periods. Administrator seeding, proposal publication, and confirmation coordinate with existing PostgreSQL resource locks. Offers do not book rows. Acceptance validates the saved urgency, arbitrates overlapping actionable offers, and commits the protected rows with the appointment.
+Availability rows define bookable UTC periods. Administrator seeding, proposal publication, and confirmation coordinate with existing PostgreSQL resource locks. Offers do not book rows. Lab uses an active Laboratory room. Immunization uses an assigned nurse and active Treatment room. Doctorless bookings retain patient, room, and applicable nurse conflict checks and locks. Acceptance validates the saved urgency, arbitrates overlapping actionable offers, and commits the protected rows with the appointment.
 
 ## Standalone inference and .NET triage
 

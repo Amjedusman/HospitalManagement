@@ -504,6 +504,117 @@ Use facility-local minutes after midnight for weekly and dated hours. For exampl
 
 **Limitations.** Availability can be guaranteed only for cooperating writers using the transaction protocol. The importer is additive. Equipment inventory, appointment confirmation, a schedule-management UI, and operator roles are outside Task 3.1.
 
+### Visit-type scheduling and confirmation
+
+The Development proposal policy previously covered only Consultation. For the other four types, triage could finish but proposal generation returned `proposal_policy_invalid` before discovering slots.
+
+Merge this section into the local Development settings. The configuration binder reads JSON numbers and booleans as scalar text. Keep local connection strings and secrets in existing local settings.
+
+```json
+{
+  "AppointmentProposals": {
+    "LifetimeMinutes": 60,
+    "VisitTypes": {
+      "Consultation": { "DurationMinutes": 45, "RequiresDoctor": true, "RequiresNurse": true, "RequiresRoom": true, "RoomType": "Consultation" },
+      "FollowUp": { "DurationMinutes": 30, "RequiresDoctor": true, "RequiresNurse": false, "RequiresRoom": true, "RoomType": "Consultation" },
+      "Lab": { "DurationMinutes": 30, "RequiresDoctor": false, "RequiresNurse": false, "RequiresRoom": true, "RoomType": "Laboratory" },
+      "Immunization": { "DurationMinutes": 30, "RequiresDoctor": false, "RequiresNurse": true, "RequiresRoom": true, "RoomType": "Treatment" },
+      "Procedure": { "DurationMinutes": 60, "RequiresDoctor": true, "RequiresNurse": true, "RequiresRoom": true, "RoomType": "Procedure" }
+    }
+  }
+}
+```
+
+Every submission requires a facility. Consultation, FollowUp, and Procedure also require a department and active doctor preference. Candidate ranking can select another eligible doctor in that department. Lab and Immunization ignore those preferences. Provision active matching rooms at the selected facility, assign active clinicians where required, and seed matching availability through Administrator Facility Management or the existing scheduling import. Routine Consultation and Procedure need two contiguous 30-minute rows for each required resource. Soon and Urgent retain their 30-minute duration. Rooms with unsupported mandatory equipment are ineligible.
+
+Before seeding, open Administrator Facility Management and verify that its room list contains active rows with the exact types in the policy. If a type is missing, provision a room at that facility in the Development data. A room fixture can use `new Room(facilityId, name, RoomType.Laboratory, capacity: 1)` with the corresponding enum for each type. The availability seed and scheduling import use existing rooms. Assign clinicians to the facility before seeding.
+
+Migration `20261216120000_SupportDoctorOptionalAppointments` makes the appointment doctor ID nullable and adds a visit type column. New confirmations store their visit type. Doctorless offers and appointments use actual room and applicable nurse conflicts and locks. Their patient-facing details display **Not assigned**. The migration preserves existing rows and guards rollback while doctorless rows exist.
+
+#### Changed files
+
+| Area | Files and purpose |
+| --- | --- |
+| Domain | `VisitTypeResourceRule.cs` defines the doctor invariant. `AppointmentRequest.cs` enforces submission and proposal resources. `AppointmentProposal.cs` supports nullable doctor IDs in offers. `Appointment.cs` records the visit type and validates its doctor assignment. |
+| Request and policy | `AppointmentRequestValidation.cs` checks facility and doctor requirements. `AppointmentRequestService.cs` reports invalid doctor preferences. `AppointmentProposalOptions.cs` binds the doctor flag. `AppointmentProposalPolicy.cs` validates configuration and applies the visit's preferences. |
+| Scheduling and acceptance | `ProposalCandidateSearch.cs` searches assigned resources and starts from room availability for doctorless visits. `SchedulingCandidate.cs` and `SchedulingDiscovery.cs` carry nullable IDs. `SchedulingService.cs` validates actual resources. `ProposalArbitration.cs` compares actual shared IDs. `AppointmentProposalResponseService.cs` stores the visit type on confirmation. |
+| Repository and persistence | `ISchedulingRepository.cs` and `SchedulingRepository.cs` update discovery, clinician eligibility, locking, and conflicts. `AppointmentPreferenceRepository.cs` filters assigned active doctors. `IAppointmentConfirmationRepository.cs` and `AppointmentConfirmationRepository.cs` project doctorless slots. `AppointmentConfiguration.cs`, the migration and designer, and `HospitalManagementDbContextModelSnapshot.cs` record the schema changes. |
+| UI and settings | `AppointmentRequestForm.tsx` controls the wizard fields, lookup, validation, and payload. The ignored local `appsettings.Development.json` contains the policy above. |
+| Regression coverage | `SchedulingTests.cs` covers appointment invariants. `AppointmentProposalResponseTests.cs` and `TriageTests.cs` update fixture requests. `VisitSchedulingPolicyTests.cs` covers policy and request validation. `PostgresDoctorOptionalSchedulingTests.cs` covers doctorless and Procedure scheduling, persistence, priority, and idempotency. `PostgresProposalTests.cs`, `PostgresConfirmationTests.cs`, and `PostgresSchedulingTests.cs` adapt existing PostgreSQL coverage. `ProposalJsonTests.cs` covers null doctor round trips. |
+| Documentation | `Architecture.md` describes the scheduling flow, `Architecture_Decisions.md` records the policy, and `DDD_DomainModel.md` records the invariants. This section documents settings, provisioning, and developer checks. |
+
+#### Request examples
+
+Submit as the owning patient to `POST /api/appointment-requests`. Replace the facility ID with a provisioned facility and use an earliest date inside the booking window.
+
+```json
+{
+  "visitDetails": {
+    "reasonSelection": { "catalogueId": null, "otherText": "Synthetic laboratory request" },
+    "symptomSelection": { "catalogueIds": [], "otherText": "Synthetic symptom" },
+    "durationInDays": 1,
+    "symptomOnset": null,
+    "visitType": "Lab"
+  },
+  "clinicalContext": {
+    "medicalHistorySelection": { "catalogueIds": [], "otherText": null },
+    "currentMedicationSelection": { "catalogueIds": [], "otherText": null },
+    "allergyReport": { "status": "NoKnownAllergies", "catalogueIds": [], "otherText": null },
+    "pregnancyStatus": null
+  },
+  "appointmentPreferences": {
+    "earliestDate": "2026-12-21",
+    "latestDate": null,
+    "preferredTimeOfDay": "Any",
+    "preferredFacilityId": "11111111-1111-1111-1111-111111111111",
+    "preferredDoctorId": null,
+    "department": null
+  },
+  "triageConsentGranted": true,
+  "accuracyConfirmed": true
+}
+```
+
+**Immunization**
+
+```json
+{
+  "visitDetails": {
+    "reasonSelection": { "catalogueId": null, "otherText": "Synthetic immunization request" },
+    "symptomSelection": { "catalogueIds": [], "otherText": "Synthetic symptom" },
+    "durationInDays": 1,
+    "symptomOnset": null,
+    "visitType": "Immunization"
+  },
+  "clinicalContext": {
+    "medicalHistorySelection": { "catalogueIds": [], "otherText": null },
+    "currentMedicationSelection": { "catalogueIds": [], "otherText": null },
+    "allergyReport": { "status": "NoKnownAllergies", "catalogueIds": [], "otherText": null },
+    "pregnancyStatus": null
+  },
+  "appointmentPreferences": {
+    "earliestDate": "2026-12-21",
+    "latestDate": null,
+    "preferredTimeOfDay": "Any",
+    "preferredFacilityId": "11111111-1111-1111-1111-111111111111",
+    "preferredDoctorId": null,
+    "department": null
+  },
+  "triageConsentGranted": true,
+  "accuracyConfirmed": true
+}
+```
+
+#### Developer checks
+
+1. Submit and accept an eligible request of each type. Compare the duration and assigned resources with the policy. Accept each doctorless proposal twice and confirm the same appointment ID is returned. Reload the status page and check for **Not assigned**.
+2. Save an incomplete draft. Switch between doctor-based and doctorless visits. Check that doctor lookup stops for Lab and Immunization, both values are sent as null, and valid previous choices return when switching back. Change facility or department and check that the selected doctor clears.
+3. Attempt each visit type without a facility. Omit the doctor and department separately for the three doctor-based types. Try an inactive or unassigned doctor and a mismatched department.
+4. Remove matching room or clinician availability in a disposable fixture. Check that the saved triage remains and the proposal is unavailable. Exercise overlapping offers sharing a room, offers in different rooms, and an attempt to confirm a slot already booked by another request.
+5. For a failed request that still exists, sign in as its owner and call `POST /api/appointment-requests/{requestId}/triage` to reuse its saved assessment. Submit a new request if the original was removed.
+
+Build, tests, migration application, and browser verification are pending developer execution.
+
 ## Day 3 Task 3.2 — Appointment Resource Proposal Generation
 
 **Status.** Implemented, source-reviewed, and test-verified. Restore and Release build passed. EF reported no pending model changes. The first non-PostgreSQL run found that the owner status read did not load the stored triage assessment for `ProposalSent`. After extending that read, all 93 non-PostgreSQL tests and all 16 PostgreSQL tests passed with no failures or skips. The PostgreSQL suite ran against the isolated Task 3.1 database after confirming its migration. The developer manual checklist remains pending.
@@ -516,7 +627,7 @@ Search uses facility openings, availability starts, and appointment or blocked a
 
 ### Operator configuration
 
-Supply the approved values through the API's existing .NET configuration. Use `AppointmentProposals:LifetimeMinutes` and `AppointmentProposals:VisitTypes:<VisitType>`. Each enabled visit type needs `DurationMinutes`, `RequiresNurse`, and `RequiresRoom`. Set `DoctorSpecialty`, `NurseSpecialty`, and `RoomType` when applicable. Positive minute values and explicit booleans are required. Room type uses an existing `RoomType` name. Nurse specialty applies only to a required nurse, and room type applies only to a required room. There are no supplied defaults for duration, requirements, or lifetime. Expiry is capped at the proposed start.
+Supply the approved values through the API's existing .NET configuration. Use `AppointmentProposals:LifetimeMinutes` and `AppointmentProposals:VisitTypes:<VisitType>`. Each enabled visit type needs `DurationMinutes`, `RequiresDoctor`, `RequiresNurse`, `RequiresRoom`, and `RoomType`. Set `DoctorSpecialty`, `NurseSpecialty`, and `RoomType` when applicable. Positive minute values and explicit booleans are required. Room type uses an existing `RoomType` name. Nurse specialty applies only to a required nurse, and room type applies only to a required room. There are no supplied defaults for duration, requirements, or lifetime. Expiry is capped at the proposed start.
 
 ### Developer verification
 

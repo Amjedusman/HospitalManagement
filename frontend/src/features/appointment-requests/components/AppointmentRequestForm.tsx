@@ -92,15 +92,19 @@ function clinicalErrors(clinical: AppointmentRequestInput['clinicalContext']): F
   return {}
 }
 
-function preferenceErrors(preferences: AppointmentRequestInput['appointmentPreferences'], submitting: boolean): FieldErrors {
+function preferenceErrors(
+  preferences: AppointmentRequestInput['appointmentPreferences'], submitting: boolean, requiresDoctor: boolean,
+): FieldErrors {
   const errors: FieldErrors = {}
   if (submitting && !preferences.earliestDate) {
     errors['appointmentPreferences.earliestDate'] = ['Select an earliest date.']
   }
   if (submitting && !preferences.preferredFacilityId)
     errors['appointmentPreferences.preferredFacilityId'] = ['Select a facility.']
-  if (submitting && !preferences.department)
-    errors['appointmentPreferences.department'] = ['Select a department.']
+  if (submitting && requiresDoctor) {
+    if (!preferences.department) errors['appointmentPreferences.department'] = ['Select a department.']
+    if (!preferences.preferredDoctorId) errors['appointmentPreferences.preferredDoctorId'] = ['Select a doctor.']
+  }
   if (preferences.earliestDate && preferences.latestDate && preferences.latestDate < preferences.earliestDate) {
     errors['appointmentPreferences.latestDate'] = ['Latest date cannot be before earliest date.']
   }
@@ -120,7 +124,8 @@ export default function AppointmentRequestForm({
   const [validation, setValidation] = useState<FieldErrors>({})
   const { visitDetails: visit, clinicalContext: clinical, appointmentPreferences: preferences } = draft
   const { preferredFacilityId, department, preferredDoctorId } = preferences
-  const hasDoctorFilters = !!preferredFacilityId && !!department
+  const requiresDoctor = visit.visitType === 'Consultation' || visit.visitType === 'FollowUp' || visit.visitType === 'Procedure'
+  const hasDoctorFilters = requiresDoctor && !!preferredFacilityId && !!department
   const doctors = useQuery({
     queryKey: [...appointmentRequestsKey(accountId), 'doctors', preferredFacilityId, department],
     queryFn: ({ signal }) => appointmentRequestService.doctorOptions(accountId, preferredFacilityId!, department!, signal),
@@ -139,13 +144,20 @@ export default function AppointmentRequestForm({
 
   const write = (mode: WriteMode) => {
     const submitting = mode === 'submit'
-    const errors = { ...visitErrors(visit, submitting), ...clinicalErrors(clinical), ...preferenceErrors(preferences, submitting) }
-    if (preferredDoctorId && !selectedDoctor)
-      errors['appointmentPreferences.preferredDoctorId'] = ['Select an available doctor or clear your previous choice.']
+    const errors = { ...visitErrors(visit, submitting), ...clinicalErrors(clinical), ...preferenceErrors(preferences, submitting, requiresDoctor) }
+    if (submitting && requiresDoctor && preferredDoctorId && !selectedDoctor)
+      errors['appointmentPreferences.preferredDoctorId'] = ['Select an active doctor assigned to this facility and department.']
     if (submitting && !draft.triageConsentGranted) errors.triageConsentGranted = ['Give consent before submitting.']
     if (submitting && !accuracyConfirmed) errors.accuracyConfirmed = ['Confirm the information is accurate.']
     setValidation(errors)
-    if (!Object.keys(errors).length) onWrite(mode, draft, accuracyConfirmed)
+    if (!Object.keys(errors).length) {
+      const doctorlessVisit = visit.visitType === 'Lab' || visit.visitType === 'Immunization'
+      const input = doctorlessVisit ? {
+        ...draft,
+        appointmentPreferences: { ...preferences, department: null, preferredDoctorId: null },
+      } : draft
+      onWrite(mode, input, accuracyConfirmed)
+    }
   }
 
   const next = (event: FormEvent<HTMLFormElement>) => {
@@ -156,7 +168,7 @@ export default function AppointmentRequestForm({
     }
 
     const errors = step === 0 ? visitErrors(visit, false) :
-      step === 1 ? clinicalErrors(clinical) : step === 2 ? preferenceErrors(preferences, false) : {}
+      step === 1 ? clinicalErrors(clinical) : step === 2 ? preferenceErrors(preferences, false, requiresDoctor) : {}
     setValidation(errors)
     if (!Object.keys(errors).length) setStep(step + 1)
   }
@@ -302,34 +314,36 @@ export default function AppointmentRequestForm({
                 {options?.facilities.map((facility) => <option key={facility.id} value={facility.id}>{facility.name}</option>)}
               </select>
             </Field>
-            <Field label="Department (required to submit)">
-              <select className={field} value={department ?? ''} onChange={(event) => changeGroup('appointmentPreferences', {
-                department: event.target.value || null, preferredDoctorId: null,
-              })}>
-                <option value="">Select department</option>
-                {departments.map((name) => <option key={name}>{name}</option>)}
-              </select>
-            </Field>
-            <Field label="Preferred doctor (optional)">
-              <select className={field} value={selectedDoctor?.id ?? ''} disabled={!hasDoctorFilters || !availableDoctors?.length}
-                onChange={(event) => changeGroup('appointmentPreferences', { preferredDoctorId: event.target.value || null })}>
-                <option value="">No preference</option>
-                {availableDoctors?.map((doctor) =>
-                  <option key={doctor.id} value={doctor.id}>{doctor.firstName} {doctor.lastName}</option>)}
-              </select>
-            </Field>
-            {hasDoctorFilters && doctors.isPending && <p role="status">Loading matching doctors…</p>}
-            {hasDoctorFilters && doctors.isError && <div role="alert">
-              <p>Matching doctors could not be loaded.</p>
-              <button className={secondaryButton} type="button" onClick={() => void doctors.refetch()}>Retry doctors</button>
-            </div>}
-            {availableDoctors?.length === 0 && <p role="status">No doctors match this facility and department.</p>}
-            {preferredDoctorId && !selectedDoctor && <div>
-              <p role="status">Your previous doctor choice could not be verified.</p>
-              <button className={secondaryButton} type="button" onClick={() => changeGroup('appointmentPreferences', { preferredDoctorId: null })}>
-                Clear previous doctor
-              </button>
-            </div>}
+            {requiresDoctor && <>
+              <Field label="Department (required to submit)">
+                <select className={field} value={department ?? ''} onChange={(event) => changeGroup('appointmentPreferences', {
+                  department: event.target.value || null, preferredDoctorId: null,
+                })}>
+                  <option value="">Select department</option>
+                  {departments.map((name) => <option key={name}>{name}</option>)}
+                </select>
+              </Field>
+              <Field label="Preferred doctor (required to submit)">
+                <select className={field} value={selectedDoctor?.id ?? ''} disabled={!hasDoctorFilters || !availableDoctors?.length}
+                  onChange={(event) => changeGroup('appointmentPreferences', { preferredDoctorId: event.target.value || null })}>
+                  <option value="">Select a doctor</option>
+                  {availableDoctors?.map((doctor) =>
+                    <option key={doctor.id} value={doctor.id}>{doctor.firstName} {doctor.lastName}</option>)}
+                </select>
+              </Field>
+              {hasDoctorFilters && doctors.isPending && <p role="status">Loading matching doctors…</p>}
+              {hasDoctorFilters && doctors.isError && <div role="alert">
+                <p>Matching doctors could not be loaded.</p>
+                <button className={secondaryButton} type="button" onClick={() => void doctors.refetch()}>Retry doctors</button>
+              </div>}
+              {availableDoctors?.length === 0 && <p role="status">No doctors match this facility and department.</p>}
+              {preferredDoctorId && !selectedDoctor && <div>
+                <p role="status">Your previous doctor choice could not be verified.</p>
+                <button className={secondaryButton} type="button" onClick={() => changeGroup('appointmentPreferences', { preferredDoctorId: null })}>
+                  Clear previous doctor
+                </button>
+              </div>}
+            </>}
           </div>
         )}
         {review && (
@@ -349,9 +363,11 @@ export default function AppointmentRequestForm({
               <div><dt>Time of day</dt><dd>{preferences.preferredTimeOfDay}</dd></div>
               <div><dt>Facility</dt><dd>{options?.facilities.find((option) => option.id === preferences.preferredFacilityId)?.name ??
                 (preferences.preferredFacilityId ? 'Previously selected preference' : 'No preference')}</dd></div>
-              <div><dt>Department</dt><dd>{department ?? 'Not selected'}</dd></div>
-              <div><dt>Preferred doctor</dt><dd>{selectedDoctor ? selectedDoctor.firstName + ' ' + selectedDoctor.lastName :
-                preferredDoctorId ? 'Previously selected doctor' : 'No preference'}</dd></div>
+              {requiresDoctor && <>
+                <div><dt>Department</dt><dd>{department ?? 'Not selected'}</dd></div>
+                <div><dt>Preferred doctor</dt><dd>{selectedDoctor ? selectedDoctor.firstName + ' ' + selectedDoctor.lastName :
+                  preferredDoctorId ? 'Previously selected doctor' : 'Not selected'}</dd></div>
+              </>}
             </dl>
             <label className="flex min-h-11 items-baseline gap-2"><input className="size-4 shrink-0 accent-brand" type="checkbox" checked={draft.triageConsentGranted} onChange={(event) =>
               setDraft((current) => ({ ...current, triageConsentGranted: event.target.checked }))} /> I consent to automated triage.</label>

@@ -237,7 +237,7 @@ Another-slot intent is available on an unbooked request with a pending or expire
 
 Application Services coordinate use cases and external calls, but the aggregate protects its own lifecycle.
 
-A persisted draft requires a reason and at least one symptom. The reason is exactly one catalogue selection or an Other description. Symptoms can contain selections, Other text, or both. `VisitDetails.VisitType` remains nullable in drafts and accepts `Consultation`, `FollowUp`, `Lab`, `Immunization`, or `Procedure`. Submission requires a recognized visit type and triage consent through `AppointmentRequest.Submit()`. Accuracy confirmation remains a transient submission input.
+A persisted draft requires a reason and at least one symptom. The reason is exactly one catalogue selection or an Other description. Symptoms can contain selections, Other text, or both. `VisitDetails.VisitType` remains nullable in drafts and accepts `Consultation`, `FollowUp`, `Lab`, `Immunization`, or `Procedure`. Submission requires a recognized visit type, facility, and triage consent through `AppointmentRequest.Submit()`. Consultation, FollowUp, and Procedure also require a department and doctor preference. Lab and Immunization discard those preferences on input. Accuracy confirmation remains a transient submission input.
 
 `ClinicalContext` owns selected medical-history and medication entries, optional Other descriptions, the allergy report, and nullable `PregnancyStatus`. An allergy report marked `Reported` must include selections or Other text. `NoKnownAllergies`, `Unknown`, and unanswered prohibit both. Pregnancy supports `Pregnant`, `NotPregnant`, `Unsure`, and `PreferNotToSay`. An unanswered value is null and is never inferred. Neither the medication catalogue nor its selections change the existing Medication aggregate.
 
@@ -247,7 +247,7 @@ The approved booking check treats preferred dates as UTC calendar days. A date q
 
 ### Appointment responsibilities
 
-It represents the scheduled booking and owns its confirmation and subsequent lifecycle.
+It represents the scheduled booking and owns its confirmation and subsequent lifecycle. Each new appointment records its visit type. Consultation, FollowUp, and Procedure record an assigned doctor, while Lab and Immunization record a null doctor ID. Department is a request preference.
 
 Its behaviours include approved operations such as:
 
