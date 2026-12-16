@@ -229,16 +229,7 @@ public sealed partial class PostgresSchedulingTests
         request.Submit();
         request.StartValidation();
         request.RecordValidationOutcome(true);
-        request.RecordTriageDecision(decision, urgency: band);
-
-        var assessment = new TriageAssessment(request.Id);
-        var attempt = new TriageAttempt(TriageAttemptOutcome.Decided, TriageInferenceStatus.Success,
-            "score_policy_applied", TriageDecisionPolicy.Id, TriageDecisionPolicy.Version,
-            MappingVersion: null, ContractVersion: null, CorrelationId: null, Input: null,
-            ModelId: null, ModelVersion: null, Score: null, LatencyMs: null, EmergencyMatched: false,
-            MatchedRules: [], Band: band, Explanation: "Scheduling fixture", Factors: [], EmergencyGuidance: null,
-            RequiresFreeTextReview: false, Retryable: false, EmergencyPolicyVersion: null, ModelCompatibilityEvidence: null);
-        assessment.RecordAttempt(attempt, decision);
+        var assessment = RecordSchedulingAssessment(request, decision, band);
 
         if (expiredProposal)
         {
@@ -253,5 +244,19 @@ public sealed partial class PostgresSchedulingTests
         db.TriageAssessments.Add(assessment);
         await db.SaveChangesAsync();
         return request.Id;
+    }
+
+    private static TriageAssessment RecordSchedulingAssessment(AppointmentRequest request, TriageDecision decision, UrgencyBand band)
+    {
+        request.RecordTriageDecision(decision, urgency: band);
+        var assessment = new TriageAssessment(request.Id);
+        var attempt = new TriageAttempt(TriageAttemptOutcome.Decided, TriageInferenceStatus.Success,
+            "score_policy_applied", TriageDecisionPolicy.Id, TriageDecisionPolicy.Version,
+            MappingVersion: null, ContractVersion: null, CorrelationId: null, Input: null,
+            ModelId: null, ModelVersion: null, Score: null, LatencyMs: null, EmergencyMatched: false,
+            MatchedRules: [], Band: band, Explanation: "Scheduling fixture", Factors: [], EmergencyGuidance: null,
+            RequiresFreeTextReview: false, Retryable: false, EmergencyPolicyVersion: null, ModelCompatibilityEvidence: null);
+        assessment.RecordAttempt(attempt, decision);
+        return assessment;
     }
 }

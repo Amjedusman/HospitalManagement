@@ -101,10 +101,8 @@ function preferenceErrors(
   }
   if (submitting && !preferences.preferredFacilityId)
     errors['appointmentPreferences.preferredFacilityId'] = ['Select a facility.']
-  if (submitting && requiresDoctor) {
-    if (!preferences.department) errors['appointmentPreferences.department'] = ['Select a department.']
-    if (!preferences.preferredDoctorId) errors['appointmentPreferences.preferredDoctorId'] = ['Select a doctor.']
-  }
+  if (submitting && requiresDoctor && !preferences.department)
+    errors['appointmentPreferences.department'] = ['Select a department.']
   if (preferences.earliestDate && preferences.latestDate && preferences.latestDate < preferences.earliestDate) {
     errors['appointmentPreferences.latestDate'] = ['Latest date cannot be before earliest date.']
   }
@@ -323,10 +321,10 @@ export default function AppointmentRequestForm({
                   {departments.map((name) => <option key={name}>{name}</option>)}
                 </select>
               </Field>
-              <Field label="Preferred doctor (required to submit)">
+              <Field label="Preferred doctor (optional)">
                 <select className={field} value={selectedDoctor?.id ?? ''} disabled={!hasDoctorFilters || !availableDoctors?.length}
                   onChange={(event) => changeGroup('appointmentPreferences', { preferredDoctorId: event.target.value || null })}>
-                  <option value="">Select a doctor</option>
+                  <option value="">No preference</option>
                   {availableDoctors?.map((doctor) =>
                     <option key={doctor.id} value={doctor.id}>{doctor.firstName} {doctor.lastName}</option>)}
                 </select>
@@ -366,7 +364,7 @@ export default function AppointmentRequestForm({
               {requiresDoctor && <>
                 <div><dt>Department</dt><dd>{department ?? 'Not selected'}</dd></div>
                 <div><dt>Preferred doctor</dt><dd>{selectedDoctor ? selectedDoctor.firstName + ' ' + selectedDoctor.lastName :
-                  preferredDoctorId ? 'Previously selected doctor' : 'Not selected'}</dd></div>
+                  preferredDoctorId ? 'Previously selected doctor' : 'No preference'}</dd></div>
               </>}
             </dl>
             <label className="flex min-h-11 items-baseline gap-2"><input className="size-4 shrink-0 accent-brand" type="checkbox" checked={draft.triageConsentGranted} onChange={(event) =>

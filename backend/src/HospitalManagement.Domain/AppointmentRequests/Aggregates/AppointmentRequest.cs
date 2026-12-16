@@ -98,10 +98,9 @@ public sealed class AppointmentRequest
             throw new AppointmentRequestDomainException("A facility is required before submission.");
         }
 
-        if (VisitTypeResourceRule.RequiresDoctor(visitType) &&
-            (!AppointmentPreferences.PreferredDoctorId.HasValue || AppointmentPreferences.Department is null))
+        if (VisitTypeResourceRule.RequiresDoctor(visitType) && AppointmentPreferences.Department is null)
         {
-            throw new AppointmentRequestDomainException("A doctor and department are required for this visit type.");
+            throw new AppointmentRequestDomainException("A department is required for this visit type.");
         }
 
         Status = AppointmentRequestStatus.Submitted;

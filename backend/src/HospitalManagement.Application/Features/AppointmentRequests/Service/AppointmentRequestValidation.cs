@@ -104,13 +104,8 @@ internal sealed class AppointmentRequestValidation
         {
             if (!facilityId.HasValue)
                 Add("appointmentPreferences.preferredFacilityId", "Select a facility.");
-            if (!doctorlessVisit && visitType.HasValue)
-            {
-                if (department is null)
-                    Add("appointmentPreferences.department", "Select a department.");
-                if (!doctorId.HasValue && !_errors.ContainsKey("appointmentPreferences.preferredDoctorId"))
-                    Add("appointmentPreferences.preferredDoctorId", "Select a doctor.");
-            }
+            if (!doctorlessVisit && visitType.HasValue && department is null)
+                Add("appointmentPreferences.department", "Select a department.");
             CheckBookingDate(earliest, earliestField, rules, now);
             CheckBookingDate(latest, latestField, rules, now);
             if (input.TriageConsentGranted != true)

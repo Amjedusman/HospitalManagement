@@ -62,13 +62,19 @@ public sealed class VisitSchedulingPolicyTests
     [InlineData(VisitType.Consultation)]
     [InlineData(VisitType.FollowUp)]
     [InlineData(VisitType.Procedure)]
-    public void DoctorBasedSubmissionReportsMissingDoctorAndDepartment(VisitType visitType)
+    public void DoctorBasedSubmissionRequiresDepartmentAndAllowsNoDoctorPreference(VisitType visitType)
     {
         var validator = new AppointmentRequestValidation();
         var input = Input(visitType, Guid.NewGuid().ToString(), doctorId: null, department: null);
         Assert.Null(validator.Validate(input, true, new(0, 90, 24), Now, null, new Dictionary<Guid, ClinicalCatalogueEntry>()));
-        Assert.Contains("appointmentPreferences.preferredDoctorId", validator.Errors.Keys);
+        Assert.DoesNotContain("appointmentPreferences.preferredDoctorId", validator.Errors.Keys);
         Assert.Contains("appointmentPreferences.department", validator.Errors.Keys);
+
+        var withDepartment = new AppointmentRequestValidation().Validate(
+            Input(visitType, Guid.NewGuid().ToString(), doctorId: null, department: "General Medicine"),
+            true, new(0, 90, 24), Now, null, new Dictionary<Guid, ClinicalCatalogueEntry>());
+        Assert.NotNull(withDepartment);
+        Assert.Null(withDepartment.Preferences.PreferredDoctorId);
     }
 
     [Theory]
