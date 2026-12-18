@@ -33,8 +33,11 @@ public sealed record SchedulingCandidate(
     SchedulingResources Resources, AppointmentSchedule Schedule, VisitSchedulingRequirements Requirements)
 {
     public AppointmentSchedule ProtectedSchedule => Requirements.RequiresExactSlots
-        ? new(Schedule.Start, Schedule.Start.AddTicks(
-            (long)Math.Ceiling((decimal)(Schedule.End - Schedule.Start).Ticks / TimeSpan.FromMinutes(30).Ticks)
-            * TimeSpan.FromMinutes(30).Ticks))
+        ? ProtectWholeAvailabilitySlots(Schedule)
         : Schedule;
+
+    internal static AppointmentSchedule ProtectWholeAvailabilitySlots(AppointmentSchedule schedule) =>
+        new(schedule.Start, schedule.Start.AddTicks(
+            (long)Math.Ceiling((decimal)(schedule.End - schedule.Start).Ticks / TimeSpan.FromMinutes(30).Ticks)
+            * TimeSpan.FromMinutes(30).Ticks));
 }

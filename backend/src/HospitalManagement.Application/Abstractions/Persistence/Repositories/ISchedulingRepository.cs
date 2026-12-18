@@ -19,6 +19,9 @@ public interface ISchedulingRepository
         SchedulingResources resources, AppointmentSchedule interval, CancellationToken cancellationToken);
     void StageAppointment(Appointment appointment);
     Task AcquireProposalLocksAsync(Guid facilityId, IReadOnlyList<SchedulingResources> resources, CancellationToken cancellationToken);
+    Task AcquireCancellationLocksAsync(SchedulingResources resources, CancellationToken cancellationToken);
+    Task ReleaseBookedAvailabilityAsync(Guid appointmentId, SchedulingResources resources, AppointmentSchedule protectedSchedule,
+        CancellationToken cancellationToken);
     Task<bool> FacilityExistsAsync(Guid facilityId, CancellationToken cancellationToken);
     Task BookAvailabilityAsync(IReadOnlyList<Guid> availabilityIds, Guid appointmentId, CancellationToken cancellationToken);
     Task<IReadOnlyList<FacilityDoctor>> ListFacilityDoctorsAsync(Guid facilityId, CancellationToken cancellationToken);

@@ -823,6 +823,12 @@ public sealed class TriageTests
             return Task.FromResult<HospitalManagement.Domain.Appointments.Aggregates.Appointment?>(appointment);
         }
 
+        public Task<HospitalManagement.Domain.Appointments.Aggregates.Appointment?> FindOwnedAppointmentAsync(
+            Guid patientId, Guid appointmentId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<HospitalManagement.Domain.Appointments.Aggregates.Appointment?> FindOwnedAppointmentForUpdateAsync(
+            Guid patientId, Guid appointmentId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<ProposalSlotSummary> ReadSlotAsync(Guid facilityId, Guid? doctorId, Guid? nurseId, Guid? roomId,
             DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken) =>
             Task.FromResult(new ProposalSlotSummary("Facility", "Doctor", null, null, "Etc/UTC", start, end));

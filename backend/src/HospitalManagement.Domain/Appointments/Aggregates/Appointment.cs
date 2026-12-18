@@ -131,7 +131,9 @@ public sealed class Appointment
         Touch();
     }
 
-    public void Cancel(string reason)
+    public void Cancel(string reason) => Cancel(reason, DateTimeOffset.UtcNow);
+
+    public void Cancel(string reason, DateTimeOffset cancelledAt)
     {
         if (!AppointmentStatusTransitionRule.CanCancel(Status))
         {
@@ -150,9 +152,9 @@ public sealed class Appointment
         }
 
         Status = AppointmentStatus.Cancelled;
-        CancelledAt = DateTimeOffset.UtcNow;
+        CancelledAt = cancelledAt.ToUniversalTime();
         CancellationReason = trimmedReason;
-        Touch();
+        UpdatedAt = CancelledAt.Value;
     }
 
     public void MarkCompleted()

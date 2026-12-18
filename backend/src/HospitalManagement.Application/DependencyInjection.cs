@@ -2,6 +2,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using HospitalManagement.Application.Features.AppointmentRequests;
 using HospitalManagement.Application.Features.AppointmentRequests.Interfaces;
+using HospitalManagement.Application.Features.Appointments.Interfaces;
+using HospitalManagement.Application.Features.Appointments.Services;
 using HospitalManagement.Application.Features.AppointmentRequests.Services;
 using HospitalManagement.Application.Features.Patients.Interfaces;
 using HospitalManagement.Application.Features.Patients.Services;
@@ -33,6 +35,7 @@ public static class DependencyInjection
         services.AddScoped<IPatientProfileService, PatientProfileService>();
         services.AddScoped<IPatientDirectoryService, PatientDirectoryService>();
         services.AddScoped<IAppointmentRequestService, AppointmentRequestService>();
+        services.AddScoped<IAppointmentCancellationService, AppointmentCancellationService>();
         services.TryAddSingleton<AppointmentProposalOptions>();
         services.AddScoped<IAppointmentProposalService, AppointmentProposalService>();
         services.AddScoped<IAppointmentProposalResponseService, AppointmentProposalResponseService>();

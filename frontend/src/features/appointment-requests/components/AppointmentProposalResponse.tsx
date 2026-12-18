@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ApiError } from '@/services/api/apiClient'
+import AppointmentCancellation from './AppointmentCancellation'
 import { appointmentRequestStatusKey } from '../hooks/useAppointmentRequestStatus'
 import {
   appointmentRequestService, appointmentRequestsKey,
@@ -76,9 +77,10 @@ export default function AppointmentProposalResponse({ accountId, current, action
   if (current.appointment) {
     return (
       <section className={panel + ' space-y-3'}>
-        <h2 className={sectionTitle}>Confirmed appointment</h2>
-        <p className="wrap-anywhere text-xs text-muted">Confirmation reference {current.appointment.appointmentId}</p>
+        <h2 className={sectionTitle}>Appointment details</h2>
         <SlotDetails slot={current.appointment.slot} />
+        <AppointmentCancellation key={current.appointment.appointmentId} accountId={accountId}
+          requestId={current.requestId} appointment={current.appointment} actionsEnabled={actionsEnabled} />
       </section>
     )
   }

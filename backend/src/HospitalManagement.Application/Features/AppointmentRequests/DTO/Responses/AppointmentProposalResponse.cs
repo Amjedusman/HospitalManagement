@@ -20,4 +20,6 @@ public sealed record PatientProposalSummary(
     ProposalSlotSummary Slot, string Status, DateTimeOffset ExpiresAt,
     bool CanAccept, bool CanReject, bool CanRequestAnotherSlot, string? RejectionReason);
 
-public sealed record ConfirmedAppointmentSummary(Guid AppointmentId, DateTimeOffset ConfirmedAt, ProposalSlotSummary Slot);
+public sealed record PatientAppointmentSummary(
+    Guid AppointmentId, DateTimeOffset? ConfirmedAt, ProposalSlotSummary Slot, string Status,
+    DateTimeOffset? CancelledAt, DateTimeOffset CancellationCutoff, bool CanCancel);

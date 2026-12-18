@@ -51,7 +51,6 @@ function RequestDetail({ accountId, requestId }: { accountId: string; requestId:
         {current.data?.proposalPending && <p role="status">Checking appointment availability…</p>}
         {current.data?.proposalDiagnostic && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950" role="status">{current.data.proposalDiagnostic}</p>}
         {current.isPending && <p role="status">Loading current status…</p>}
-        <p className="wrap-anywhere text-xs text-muted">Reference {detail.data.requestId}</p>
         <p>Last updated {new Date(current.data?.updatedAt ?? detail.data.updatedAt).toLocaleString()}</p>
         {current.isError && <p className={errorNotice} role="alert">{current.data
           ? 'Unable to refresh the status. Showing the last known result.'

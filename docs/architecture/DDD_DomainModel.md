@@ -261,6 +261,8 @@ Schedule and related value objects own their own validation. Appointment aggrega
 
 Cross-aggregate scheduling/resource conflicts should be coordinated through an Application Service/domain service/policy, not by directly mutating unrelated aggregates.
 
+Patient cancellation requires a confirmed appointment and is available through the instant 24 hours before its scheduled start. The Application service checks ownership and the cutoff and invokes the existing Appointment and Availability state transitions in one transaction. Cancellation releases the booked slots for the assigned resources, including any rounded tail. The appointment records the cancellation instant and reason.
+
 Confirmation links one appointment to the originating request. The Application service commits the request response, confirmed appointment, and sent in-app notification in the same Unit of Work. Appointment occupancy reserves the selected interval.
 
 ---

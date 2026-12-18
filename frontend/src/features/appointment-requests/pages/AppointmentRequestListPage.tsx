@@ -35,7 +35,6 @@ function RequestHistory({ accountId }: { accountId: string }) {
               <Link className={textLink + ' wrap-anywhere'} to={path}>{request.reasonForVisit}</Link>
               <span className={badge}>{lifecycleLabel(request.status)}</span>
             </div>
-            <p className="wrap-anywhere text-xs text-muted">{request.requestId}</p>
             <time className="text-sm text-muted" dateTime={request.updatedAt}>{new Date(request.updatedAt).toLocaleString()}</time>
             {request.status === 'Draft' && <div><Link className={textLink} to={path + '/draft'}>Resume draft</Link></div>}
           </li>

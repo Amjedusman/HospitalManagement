@@ -73,6 +73,28 @@ internal sealed class SchedulingRepository(HospitalManagementDbContext db) : ISc
         await AcquireResourceLocksAsync(keys, cancellationToken);
     }
 
+    public Task AcquireCancellationLocksAsync(SchedulingResources resources, CancellationToken cancellationToken) =>
+        AcquireProposalLocksAsync(resources.FacilityId, [resources], cancellationToken);
+
+    public async Task ReleaseBookedAvailabilityAsync(Guid appointmentId, SchedulingResources resources,
+        AppointmentSchedule protectedSchedule, CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Availability release requires an active transaction.");
+
+        var start = protectedSchedule.Start.ToUniversalTime();
+        var end = protectedSchedule.End.ToUniversalTime();
+        var periods = await db.Availability.AsTracking().Where(row =>
+            row.BookedAppointmentId == appointmentId && row.Status == AvailabilityStatus.Booked &&
+            row.FacilityId == resources.FacilityId && row.Start >= start && row.End <= end &&
+            ((resources.DoctorId.HasValue && row.ResourceType == AvailabilityResourceType.Doctor && row.ResourceId == resources.DoctorId) ||
+             (resources.NurseId.HasValue && row.ResourceType == AvailabilityResourceType.Nurse && row.ResourceId == resources.NurseId) ||
+             (resources.RoomId.HasValue && row.ResourceType == AvailabilityResourceType.Room && row.ResourceId == resources.RoomId)))
+            .ToListAsync(cancellationToken);
+        foreach (var period in periods)
+            period.Release();
+    }
+
     public async Task BookAvailabilityAsync(IReadOnlyList<Guid> availabilityIds, Guid appointmentId,
         CancellationToken cancellationToken)
     {

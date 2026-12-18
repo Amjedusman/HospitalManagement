@@ -700,6 +700,54 @@ The following developer manual checks remain pending. Use a disposable environme
 | Call the response routes anonymously, as workforce, and as a second Patient. | Unauthorized callers receive the appropriate denial. Other-owned requests return `404`. No clinical, lock, or storage details are disclosed. |
 | Double-click a response, let the offer expire on screen, and interrupt a confirmation around commit. | The UI prevents duplicate submissions, disables elapsed accept and reject actions, and refreshes status before offering a retry. Durable confirmation remains singular. |
 
+## Patient appointment cancellation
+
+Patients can cancel their own confirmed appointment through the instant exactly 24 hours before the scheduled start. The server checks the current UTC time after acquiring the scheduling locks and records `Cancelled by patient` and the cancellation timestamp. The accepted request remains as proposal history.
+
+The cancellation lock operation shares the existing facility and deterministically ordered patient and resource locks. The reservation lock operation still activates the guarded insertion path for new appointments. Cancellation reloads the owned appointment for update and releases tracked Booked rows that match the appointment, facility, actual assigned resources, and protected interval, including the rounded final slot. Cancellation and release commit together. The existing conflict query excludes cancelled appointments. The existing database columns support the feature.
+
+The patient detail page confirms the action, uses the linked appointment ID internally, and refreshes status after cancellation. Status returns the actual appointment state, cutoff, and eligibility. The detail page retains slot details and removes the action when the appointment is cancelled. Patient appointment screens omit raw reference IDs.
+
+### API examples
+
+Use the authenticated Patient JWT and the actual appointment ID obtained from the owner status response.
+
+```http
+POST /api/appointments/11111111-1111-1111-1111-111111111111/cancel
+Authorization: Bearer <patient-token>
+```
+
+Eligible cancellation returns HTTP 200.
+
+```json
+{
+  "status": "Cancelled",
+  "cancelledAt": "2027-01-11T08:30:00+00:00"
+}
+```
+
+Inside the 24-hour window the same request returns HTTP 409 with ProblemDetails containing these fields.
+
+```json
+{
+  "status": 409,
+  "code": "appointment_cancellation_window_closed",
+  "detail": "The 24-hour cancellation window has closed."
+}
+```
+
+Unknown and unowned appointments both return HTTP 404. Repeating cancellation returns HTTP 409 with `appointment_already_cancelled`. Other non-confirmed appointments return `appointment_not_confirmed`.
+
+### Developer checks
+
+1. Confirm an appointment more than 24 hours away for each visit type. Open it as its owner, select **Keep appointment** first, then confirm cancellation. Check that the status changes immediately, the slot details stay visible, and the cancellation action disappears.
+2. Check `Appointments` for the cancelled status, timestamp, and reason. Compare the original availability IDs and intervals with the released rows. Each should be Available with a null booking reference. Verify both protected rows per resource for a 45-minute Consultation and check the patient history for retained request details.
+3. With the controlled test clock, cancel exactly at the cutoff and verify success. Try one tick after and after appointment start and verify conflict without changes. In the browser, check the disabled action and explanation on a confirmed appointment inside the window.
+4. Check that pending proposals and terminal appointments offer no cancellation action. Send repeat and cross-patient requests directly and verify 409 and 404 respectively. Check 401 without a token and 403 for an authenticated non-patient.
+5. Book the released slots for another appointment. Check the PostgreSQL regression cases for rollback before commit, concurrent cancellation, and acceptance competing with cancellation. Run the existing scheduling guard and proposal response tests.
+
+Build, automated tests, database checks, and browser verification are pending developer execution.
+
 ## Testing and remaining work
 
 - **Coverage.** The solution contains xUnit Domain, triage, and scheduling test projects. The scheduling project has TZDB tests and opt-in PostgreSQL coverage. The frontend provides `dev`, `build`, `lint`, and `preview` scripts, with no test script.

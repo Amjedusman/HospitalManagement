@@ -31,7 +31,17 @@ export function triagePresentation(current: AppointmentRequestStatus) {
     }
   }
 
+  if (current.appointment) {
+    switch (current.appointment.status) {
+      case 'Cancelled': return { title: 'Cancelled' }
+      case 'Completed': return { title: 'Completed' }
+      case 'NoShow': return { title: 'No-show' }
+      case 'Scheduled': return { title: 'Scheduled' }
+    }
+  }
+
   switch (patientStage) {
+    case 'AppointmentCancelled': return { title: 'Cancelled' }
     case 'AppointmentConfirmed': return { title: 'Appointment Confirmed' }
     case 'AnotherSlotRequested': return {
       title: 'Another slot requested', message: 'No replacement slot is available yet.',

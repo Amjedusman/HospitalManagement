@@ -16,6 +16,10 @@ export const API_ENDPOINTS = {
     me: `${API_PREFIX}/patients/me`,
   },
 
+  appointments: {
+    cancel: (id: string) => `${API_PREFIX}/appointments/${encodeURIComponent(id)}/cancel`,
+  },
+
   appointmentRequests: {
     root: APPOINTMENT_REQUESTS,
     drafts: `${APPOINTMENT_REQUESTS}/drafts`,

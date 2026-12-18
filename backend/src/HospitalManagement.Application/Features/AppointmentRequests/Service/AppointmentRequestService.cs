@@ -3,6 +3,8 @@ using HospitalManagement.Application.Abstractions.Persistence.Repositories;
 using HospitalManagement.Application.Features.AppointmentRequests.DTO.Requests;
 using HospitalManagement.Application.Features.AppointmentRequests.DTO.Responses;
 using HospitalManagement.Application.Features.AppointmentRequests.Interfaces;
+using HospitalManagement.Application.Features.Appointments.Services;
+using HospitalManagement.Domain.Appointments.Enums;
 using HospitalManagement.Application.Features.Scheduling.Interfaces;
 using HospitalManagement.Application.Features.Triage;
 using HospitalManagement.Application.Features.Triage.Services;
@@ -26,7 +28,7 @@ internal sealed class AppointmentRequestService(
     IAppointmentConfirmationRepository confirmations,
     TriageOptions triageOptions,
     AppointmentRequestOptions options,
-    IUnitOfWork unitOfWork, AppointmentProposalOptions? proposalOptions = null) : IAppointmentRequestService
+    IUnitOfWork unitOfWork, AppointmentProposalOptions? proposalOptions = null, TimeProvider? clock = null) : IAppointmentRequestService
 {
     public Task<AppointmentRequestResult<AppointmentRequestWriteResponse>> CreateDraftAsync(
         Guid accountId, AppointmentRequestInput input, CancellationToken cancellationToken) =>
@@ -82,17 +84,24 @@ internal sealed class AppointmentRequestService(
             or AppointmentRequestStatus.ProposalSent
             ? await assessments.FindAsync(request.Id, forUpdate: false, cancellationToken)
             : null;
-        var now = DateTimeOffset.UtcNow;
+        var now = (clock ?? TimeProvider.System).GetUtcNow();
         var linked = request.Status == AppointmentRequestStatus.Accepted
             ? await confirmations.FindLinkedAsync(request.Id, cancellationToken) : null;
         var hasConfirmedAppointment = request.Status == AppointmentRequestStatus.Accepted &&
             AppointmentProposalResponseService.IsConfirmedFor(linked, request.PatientId);
         var response = PatientTriageStatus.ToResponse(request, assessment, triageOptions.Enabled, now, hasConfirmedAppointment);
-        if (hasConfirmedAppointment && linked is { ConfirmedAt: { } confirmedAt })
+        if (linked is not null && linked.PatientId == request.PatientId)
         {
             var slot = await confirmations.ReadSlotAsync(linked.FacilityId, linked.DoctorId, linked.NurseId, linked.RoomId,
                 linked.Schedule.Start, linked.Schedule.End, cancellationToken);
-            return new(outcome, response with { Appointment = new(linked.Id, confirmedAt, slot) });
+            var cutoff = AppointmentCancellationService.Cutoff(linked);
+            return new(outcome, response with
+            {
+                UpdatedAt = linked.UpdatedAt > response.UpdatedAt ? linked.UpdatedAt : response.UpdatedAt,
+                PatientStage = linked.Status == AppointmentStatus.Cancelled ? "AppointmentCancelled" : response.PatientStage,
+                Appointment = new(linked.Id, linked.ConfirmedAt, slot, linked.Status.ToString(), linked.CancelledAt, cutoff,
+                    linked.Status == AppointmentStatus.Confirmed && now <= cutoff)
+            });
         }
 
         if (response.UrgencyBand == "Emergency") return new(outcome, response);

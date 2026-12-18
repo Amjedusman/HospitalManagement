@@ -13,6 +13,23 @@ namespace HospitalManagement.Infrastructure.Repositories.Appointments;
 internal sealed class AppointmentConfirmationRepository(HospitalManagementDbContext dbContext, IServiceScopeFactory scopes)
     : IAppointmentConfirmationRepository
 {
+    public Task<Appointment?> FindOwnedAppointmentAsync(Guid patientId, Guid appointmentId, CancellationToken cancellationToken) =>
+        dbContext.Appointments.AsNoTracking().SingleOrDefaultAsync(
+            item => item.Id == appointmentId && item.PatientId == patientId, cancellationToken);
+
+    public async Task<Appointment?> FindOwnedAppointmentForUpdateAsync(
+        Guid patientId, Guid appointmentId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Appointment cancellation requires an active transaction.");
+
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"""SELECT "Id" FROM "Appointments" WHERE "Id" = {appointmentId} AND "PatientId" = {patientId} FOR UPDATE""",
+            cancellationToken);
+        return await dbContext.Appointments.AsTracking().SingleOrDefaultAsync(
+            item => item.Id == appointmentId && item.PatientId == patientId, cancellationToken);
+    }
+
     public Task<Appointment?> FindLinkedAsync(Guid requestId, CancellationToken cancellationToken) =>
         dbContext.Appointments.AsNoTracking().SingleOrDefaultAsync(item => item.AppointmentRequestId == requestId, cancellationToken);
 

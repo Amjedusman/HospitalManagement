@@ -118,7 +118,7 @@ export interface AppointmentRequestLifecycle {
 
 export type UrgencyBand = 'Routine' | 'Soon' | 'Urgent' | 'Emergency'
 export type PatientStage = 'Submitted' | 'UnderTriage' | 'Pending' | 'AppointmentProposalAvailable' | 'AppointmentConfirmed'
-  | 'AppointmentProposalExpired' | 'AnotherSlotRequested'
+  | 'AppointmentProposalExpired' | 'AnotherSlotRequested' | 'AppointmentCancelled'
 export type TriageOutcome = 'Routine' | 'Soon' | 'ReferToClinicalStaff' | 'EmergencyReferral'
 
 export interface AppointmentRequestStatus extends AppointmentRequestLifecycle {
@@ -131,7 +131,7 @@ export interface AppointmentRequestStatus extends AppointmentRequestLifecycle {
   patientStage?: PatientStage | null
   anotherSlotRequestedAt?: string
   proposal?: PatientProposal
-  appointment?: ConfirmedAppointment
+  appointment?: PatientAppointment
 }
 
 export interface ProposalSlot {
@@ -154,10 +154,19 @@ export interface PatientProposal {
   rejectionReason: string | null
 }
 
-export interface ConfirmedAppointment {
+export interface PatientAppointment {
   appointmentId: string
-  confirmedAt: string
+  confirmedAt: string | null
   slot: ProposalSlot
+  status: 'Scheduled' | 'Confirmed' | 'Completed' | 'Cancelled' | 'NoShow'
+  cancelledAt: string | null
+  cancellationCutoff: string
+  canCancel: boolean
+}
+
+interface AppointmentCancellation {
+  status: 'Cancelled'
+  cancelledAt: string
 }
 
 export type ProposalAction = { type: 'accept' | 'request-another-slot' } | { type: 'reject'; reason: string }
@@ -223,6 +232,11 @@ export const appointmentRequestService = {
   },
   async status(accountId: string, requestId: string, signal: AbortSignal) {
     const response = await apiClient.get<AppointmentRequestStatus>(endpoints.status(requestId), config(accountId, signal))
+    return response.data
+  },
+  async cancelAppointment(accountId: string, appointmentId: string) {
+    const config: AccountScopedRequestConfig = { expectedAccountId: accountId }
+    const response = await apiClient.post<AppointmentCancellation>(API_ENDPOINTS.appointments.cancel(appointmentId), undefined, config)
     return response.data
   },
   async respondToProposal(accountId: string, requestId: string, action: ProposalAction) {
