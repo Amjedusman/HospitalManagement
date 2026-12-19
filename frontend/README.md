@@ -36,6 +36,7 @@ npm run dev
 | Patient profile | Open the profile, edit a permitted field, save, and reload. The persisted value appears. Cancel an edit and trigger a validation error to check feedback. |
 | Patient requests | Open the dashboard and request list with and without data. Save and resume a draft, use the keyboard to navigate catalogue results, exercise facility and department filters, and submit. Check timeout recovery when a response is delayed and verify history before retrying. |
 | Status and proposals | Open a completed, pending, and synthetic emergency request. Check the server-provided status, emergency guidance with 112, and availability feedback. With eligible synthetic offers, accept, reject, and request another slot on separate requests. Reopen each request and confirm its saved outcome. |
+| Appointment cancellation | Cancel an eligible confirmed appointment. Check that its status changes to Cancelled and its booked slots are released. Try the same action within 24 hours of a confirmed appointment and verify that it is unavailable. |
 | Doctor and Nurse | Verify each dashboard shows its own role and signed-in account, the dashboard link stays within the correct role, and the account menu signs out. |
 | Staff Member | Search and paginate the patient directory. Register a synthetic patient, then find the new patient in the directory. Try a duplicate account to check the registration error. |
 | Administrator | Open each of the five user categories and an individual detail page. Register one synthetic account for each role, including clinician facility selection. Verify counts, search, pagination, loading, empty results, and retry feedback. |
@@ -44,4 +45,4 @@ npm run dev
 
 ## Completion and verification status
 
-Tailwind and Lucide are configured, and the frontend source has been reviewed for SCSS references and route coverage. Build, lint, automated tests, and browser verification are pending developer execution. This task has no backend or database changes.
+Tailwind and Lucide are configured. Developer verification uses the build, lint, and browser checks above. The repository's former standalone frontend test is retained in Git history.

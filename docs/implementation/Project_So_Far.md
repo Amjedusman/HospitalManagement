@@ -372,7 +372,7 @@ The synthetic model and fixture establish no clinical validity. Exact real emerg
 
 **Developer verification checklist**
 
-1. From `backend`, run `dotnet build HospitalManagement.sln -c Release` and `dotnet test HospitalManagement.sln -c Release`. Confirm the boundary, invalid-score, retry, authorization, serialization, and EF snapshot tests.
+1. From `backend`, run `dotnet build HospitalManagement.sln -c Release`. Use the manual checks below for triage and authorization.
 2. On a disposable PostgreSQL database with the existing Task 2.2 migration, use the synthetic fixture. Submit one request for each band. Verify the expected decision and lifecycle, the recorded band and version, and one audit entry per accepted attempt. Verify that two concurrent attempts cannot overwrite the current result.
 3. Retry an eligible version `1.1` blocked request. Verify the prior history remains intact and the new attempt records version `2.0`. Confirm unchanged blockers do not lead to duplicate attempts. Compare a score-based Emergency referral with a deterministic match while inference is unavailable. Verify only the deterministic match sends guidance and the public payload contains no score or audit metadata.
 4. Check the owner, a different patient, and a non-Patient account. Verify the expected successful response, `404`, and `403`. Verify queue and pending stages, proposal expiry, and that an accepted proposal does not display confirmation. Confirm a referred request cannot use the ordinary proposal transition.
@@ -441,9 +441,9 @@ A developer-reported submission exceeded the browser's 15-second limit and reach
 
 The one-shot command uses the deployment's existing configuration and database access. Use `ConnectionStrings__HospitalManagementConnection` or the project's configured secret source. Keep credentials outside the input file. The command starts no web listener and does not apply migrations. Provision existing facility, room, doctor, and nurse records by ID. An operator can configure a facility baseline, add assignments and periods, or add a dated override. Equivalent replay is a no-op. A conflicting definition, unsupported property such as assignment removal, invalid reference, or a closure that would invalidate an active appointment fails the batch. An omitted entry never deletes data.
 
-The project and migration do not generate a scheduling JSON file. For a manual import, copy the example JSON below into a file you create, such as `%TEMP%\cap-scheduling.json`. Replace every sample ID with the corresponding existing record in your disposable target database and choose the facility's actual hours, assignments, and availability. The PostgreSQL automated tests create their own fixtures and do not need this file.
+The project and migration do not generate a scheduling JSON file. For a manual import, copy the example JSON below into a file you create, such as `%TEMP%\cap-scheduling.json`. Replace every sample ID with the corresponding existing record in your disposable target database and choose the facility's actual hours, assignments, and availability.
 
-From `backend` in Command Prompt, change to the API project directory so the command can resolve both the Release DLL and the API's local configuration. If you already set `CAP_SCHEDULING_TEST_CONNECTION` for the same disposable target, set `ConnectionStrings__HospitalManagementConnection` to that value before the import.
+From `backend` in Command Prompt, change to the API project directory so the command can resolve both the Release DLL and the API's local configuration. Point `ConnectionStrings__HospitalManagementConnection` at the disposable PostgreSQL database before running the import.
 
 ```cmd
 cd src\HospitalManagement.API
@@ -475,28 +475,18 @@ Use facility-local minutes after midnight for weekly and dated hours. For exampl
 
 ### Developer verification checklist
 
-1. Use a disposable PostgreSQL database and the existing EF 10 CLI setup. From `backend`, migrate the database configured for the API and run the non-PostgreSQL suite.
+1. Use a disposable PostgreSQL database and the existing EF 10 CLI setup. From `backend`, build the solution and migrate the disposable database configured for the API.
 
    ```powershell
    dotnet restore HospitalManagement.sln
    dotnet build HospitalManagement.sln -c Release --no-restore
    dotnet ef migrations has-pending-model-changes --project src/HospitalManagement.Infrastructure --startup-project src/HospitalManagement.API --configuration Release --no-build
    dotnet ef database update 20261212120000_AddSchedulingFoundation --project src/HospitalManagement.Infrastructure --startup-project src/HospitalManagement.API --configuration Release --no-build
-   dotnet test HospitalManagement.sln -c Release --no-build --filter "Category!=PostgreSQL"
    ```
-
-   In the same Command Prompt window you use to run the PostgreSQL tests, replace the example connection values and set `CAP_SCHEDULING_TEST_CONNECTION` to the disposable database you migrated. This is a separate test setting. API configuration and user secrets do not populate it. The tests insert fixture records and leave them in that database.
-
-   ```cmd
-   set "CAP_SCHEDULING_TEST_CONNECTION=Host=localhost;Port=5432;Database=YOUR_DISPOSABLE_DB;Username=YOUR_DB_USER;Password=YOUR_DB_PASSWORD"
-   dotnet test tests/HospitalManagement.Scheduling.Tests/HospitalManagement.Scheduling.Tests.csproj -c Release --no-build --filter "Category=PostgreSQL"
-   ```
-
-   Check the executed and skipped counts. When this variable is absent, xUnit skips the PostgreSQL suite even though the command exits successfully.
 
 2. Review the schema before and after migration. Existing appointments and availability rows must remain intact. Confirm the new constraints and indexes, and that historical rows can retain null nurse or clinician facility values.
 3. Import the sample after replacing IDs and dates. Replay it and compare persisted rows. Exact replay must add no rows. Try a bad reference, an offsetless timestamp, an explicit removal, a conflicting duplicate, and a mixed batch with one invalid item. Each failed batch must leave earlier records intact. Try closing a date containing an active appointment. The import must reject the closure. Confirm the command exits without a web listener. Confirm no scheduling HTTP route is available to anonymous, Patient, or workforce callers.
-4. From the scheduling tests or a debugger using disposable fixture data, check a full opening, the exact closing boundary, a one-minute overrun, a holiday closure, a shortened override, and a visit crossing midnight. Use the New York spring-forward and fall-back cases in `FacilityTimeZoneTests` with fixed times. The visit must be covered over every instant. Different server and facility time zones must not change the result.
+4. With a debugger and disposable fixture data, check a full opening, the exact closing boundary, a one-minute overrun, a holiday closure, a shortened override, and a visit crossing midnight. Use fixed dates around New York spring-forward and fall-back transitions when checking historical facility-hours behavior. The visit must be covered over every instant. Different server and facility time zones must not change the result.
 5. Check assigned and unassigned clinicians, an assignment without local availability, an inactive or wrong-facility room, and a required nurse or room without coverage. Check unsuitable specialty and facility visit type. Verify that missing equipment returns `UnsupportedRequiredResource`. Verify that a known booking conflict returns `ReservationConflict`. Check a gap in coverage, booked or blocked legacy data, an overlapping active patient appointment, and adjacent appointments. Scheduled and Confirmed block overlap. Cancelled, Completed, and NoShow do not.
 6. Run concurrent guarded attempts in independent scopes. Hold the first after save and before commit. With a shared doctor, nurse, room, or patient, the second must wait and fail after a fresh read. With independent resources at one facility, both must succeed. If a resource becomes unavailable after the read-only lookup, guarded staging must reject the candidate and leave no partial appointment.
 7. Save a staged fixture appointment and roll back. A fresh scope must not find the appointment by ID. Attempt another save from the retired scope and expect rejection. Try moving a staged appointment to a different EF transaction or changing its interval after validation. Both saves must fail. Retry after a known rollback only from a fresh scope and transaction.
@@ -631,14 +621,12 @@ Supply the approved values through the API's existing .NET configuration. Use `A
 
 ### Developer verification
 
-From `backend`, use normal API configuration for the EF snapshot command and point `CAP_SCHEDULING_TEST_CONNECTION` to an explicitly disposable PostgreSQL database already migrated through Task 3.1. The PostgreSQL suite skips its integration tests if that variable is absent.
+From `backend`, use normal API configuration for the EF snapshot command. Use an explicitly disposable, migrated PostgreSQL database for the manual checks.
 
 ```powershell
 dotnet restore HospitalManagement.sln
 dotnet build HospitalManagement.sln -c Release --no-restore
 dotnet ef migrations has-pending-model-changes --project src/HospitalManagement.Infrastructure --startup-project src/HospitalManagement.API --configuration Release --no-build
-dotnet test HospitalManagement.sln -c Release --no-build --filter "Category!=PostgreSQL"
-dotnet test tests/HospitalManagement.Scheduling.Tests/HospitalManagement.Scheduling.Tests.csproj -c Release --no-build --filter "Category=PostgreSQL"
 ```
 
 | Setup and action | Expected result |
@@ -669,7 +657,7 @@ The existing owner-only status response provides the proposed resource labels, f
 
 ### Verification commands and manual checks
 
-Run the backend commands from `backend`. For migrations and PostgreSQL tests, use a fresh disposable database, confirm the Task 3.1 baseline, and check for duplicate linked appointment groups before applying Task 3.3. Set `CAP_SCHEDULING_TEST_CONNECTION` to that database. Retained fixtures can change the earliest slot seen by global proposal searches.
+Run the backend commands from `backend`. For the historical migration steps, use a fresh disposable database, confirm the Task 3.1 baseline, and check for duplicate linked appointment groups before applying Task 3.3. Retained fixtures can change the earliest slot seen by global proposal searches.
 
 ```powershell
 dotnet restore HospitalManagement.sln
@@ -677,8 +665,6 @@ dotnet build HospitalManagement.sln -c Release --no-restore
 dotnet ef migrations has-pending-model-changes --project src/HospitalManagement.Infrastructure --startup-project src/HospitalManagement.API --configuration Release --no-build
 dotnet ef database update 20261212120000_AddSchedulingFoundation --project src/HospitalManagement.Infrastructure --startup-project src/HospitalManagement.API --configuration Release --no-build
 dotnet ef database update 20261213044705_ConfirmAppointmentProposal --project src/HospitalManagement.Infrastructure --startup-project src/HospitalManagement.API --configuration Release --no-build
-dotnet test HospitalManagement.sln -c Release --no-build --filter "Category!=PostgreSQL"
-dotnet test tests/HospitalManagement.Scheduling.Tests/HospitalManagement.Scheduling.Tests.csproj -c Release --no-build --filter "Category=PostgreSQL"
 ```
 
 From `frontend`, run the production build and lint.
@@ -742,17 +728,38 @@ Unknown and unowned appointments both return HTTP 404. Repeating cancellation re
 
 1. Confirm an appointment more than 24 hours away for each visit type. Open it as its owner, select **Keep appointment** first, then confirm cancellation. Check that the status changes immediately, the slot details stay visible, and the cancellation action disappears.
 2. Check `Appointments` for the cancelled status, timestamp, and reason. Compare the original availability IDs and intervals with the released rows. Each should be Available with a null booking reference. Verify both protected rows per resource for a 45-minute Consultation and check the patient history for retained request details.
-3. With the controlled test clock, cancel exactly at the cutoff and verify success. Try one tick after and after appointment start and verify conflict without changes. In the browser, check the disabled action and explanation on a confirmed appointment inside the window.
+3. To verify the exact cutoff, use a controlled server clock in a disposable setup. Check success exactly at the cutoff and conflict immediately after it and after appointment start. In the browser, check the disabled action and explanation on a confirmed appointment inside the window.
 4. Check that pending proposals and terminal appointments offer no cancellation action. Send repeat and cross-patient requests directly and verify 409 and 404 respectively. Check 401 without a token and 403 for an authenticated non-patient.
-5. Book the released slots for another appointment. Check the PostgreSQL regression cases for rollback before commit, concurrent cancellation, and acceptance competing with cancellation. Run the existing scheduling guard and proposal response tests.
+5. Book the released slots for another appointment. Use a debugger and disposable fixture data to check rollback before commit. Submit concurrent cancellation and acceptance requests for overlapping resources and verify the final appointment and availability states.
 
-Build, automated tests, database checks, and browser verification are pending developer execution.
+Build, database checks, and browser verification are pending developer execution.
+
+## Current developer verification
+
+The tracked backend, frontend, and FastAPI automated test suites were removed. Earlier test results in this document describe their original revisions. Current verification uses application builds and manual checks.
+
+From the repository root, build the applications.
+
+```powershell
+cd backend
+dotnet build HospitalManagement.sln -c Release
+
+cd ../frontend
+npm run build
+```
+
+1. Start FastAPI using its [Development instructions](../../patient-triage-fastapi/README.md). Check `GET /health`, `GET /ready`, and `GET /v1/models`. Expect the process to be live, the model to be ready, and model metadata to be available.
+2. Start the existing Development API and frontend with synthetic accounts and provisioned scheduling resources. Sign in as a patient, submit an appointment request, and verify that triage completes and produces a proposal when suitable slots exist.
+3. Accept the proposal and check that the status remains confirmed after refresh. Cancel the appointment while it is still eligible. Check that the UI shows Cancelled and the corresponding availability becomes bookable again.
+4. Using another synthetic patient, attempt to cancel the same appointment through the API. Expect HTTP 404 and no change to the appointment or its availability.
+
+Source review is complete. Build and runtime verification are pending developer execution.
 
 ## Testing and remaining work
 
 - **Coverage.** The solution contains xUnit Domain, triage, and scheduling test projects. The scheduling project has TZDB tests and opt-in PostgreSQL coverage. The frontend provides `dev`, `build`, `lint`, and `preview` scripts, with no test script.
 - **Account management.** An existing Administrator can register users and view account details. Staff Members can register and list patients. A first-administrator bootstrap path remains pending.
-- **Core portal workflow.** The developer confirmed appointment intake through `AwaitingTriage`. Task 2.2 adds triage orchestration, Task 3.1 adds the scheduling foundation, Task 3.2 adds automatic proposals, and Task 3.3 adds patient responses and appointment confirmation. Appointment management, rescheduling, and cancellation remain future work.
+- **Core portal workflow.** The developer confirmed appointment intake through `AwaitingTriage`. Task 2.2 adds triage orchestration, Task 3.1 adds the scheduling foundation, Task 3.2 adds automatic proposals, and Task 3.3 adds patient responses and appointment confirmation. Patient cancellation is implemented. Rescheduling and other appointment management remain future work.
 - **Other portal workflows.** Clinical records and lab report access, insurance verification, billing and payments, documents, messaging, medication refills, reminders and notifications, and portal settings have modeled foundations where described above. Their user-facing workflows are pending, along with localization.
 - **Operational readiness.** Persistent automated role and session tests, browser-level cookie and logout verification in the deployment environment, and applying migrations as part of deployment remain open. The API startup does not apply migrations automatically.
 

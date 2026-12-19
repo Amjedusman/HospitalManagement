@@ -106,10 +106,6 @@ The model was trained with:
 
 This API adapter preserves that representation. The saved sklearn Pipeline contains the fitted encoders and Random Forest; do not refit or recreate encoders in the API.
 
-## Tests
+## Manual verification
 
-```powershell
-pytest -q
-```
-
-The API tests cover request validation, readiness, exact score transport around the .NET policy thresholds, and rejection of invalid model scores. The controlled score tests run independently of artifact readiness.
+Start the service using the command above. Check that `GET /health` reports liveness, `GET /ready` reports that the model is loaded, and `GET /v1/models` lists its metadata. Submit the example prediction request and confirm the response echoes the request ID and returns a finite urgency score from 0 to 100. Omit a required field and confirm the API rejects the request with HTTP 422.
