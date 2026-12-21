@@ -36,7 +36,7 @@ export function refreshAccessToken(): Promise<AuthResponse> {
         undefined,
         {
           withCredentials: true,
-          timeout: 15_000,
+          timeout: 0,
           headers: {
             Accept: 'application/json',
           },

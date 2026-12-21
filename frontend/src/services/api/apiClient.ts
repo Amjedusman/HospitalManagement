@@ -32,7 +32,7 @@ export interface AccountScopedRequestConfig extends AxiosRequestConfig {
 
 export const apiClient = axios.create({
   baseURL: env.apiBaseUrl,
-  timeout: 15_000,
+  timeout: 0,
   withCredentials: true,
   headers: {
     Accept: 'application/json',

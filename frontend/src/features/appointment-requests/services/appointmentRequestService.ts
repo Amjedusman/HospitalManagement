@@ -272,7 +272,7 @@ export const appointmentRequestService = {
     const response = await apiClient.post<AppointmentRequestLifecycle>(
       requestId ? endpoints.submitDraft(requestId) : endpoints.root,
       { ...payload(input), accuracyConfirmed },
-      { ...config(accountId, signal), timeout: 75_000 },
+      { ...config(accountId, signal), timeout: 0 },
     )
     return response.data
   },
