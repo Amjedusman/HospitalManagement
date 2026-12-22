@@ -17,11 +17,11 @@ export function DirectorySearch({ search, onSearch }: { search: string; onSearch
   )
 }
 
-export function DirectoryPagination({ page, hasMore, onPage }: {
-  page: number; hasMore: boolean; onPage: (page: number) => void
+export function DirectoryPagination({ page, hasMore, onPage, label = 'Directory pagination' }: {
+  page: number; hasMore: boolean; onPage: (page: number) => void; label?: string
 }) {
   return (
-    <nav aria-label="Directory pagination" className="flex flex-wrap items-center justify-end gap-3 text-sm text-muted">
+    <nav aria-label={label} className="flex flex-wrap items-center justify-end gap-3 text-sm text-muted">
       <button className={secondaryButton} type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
         Previous
       </button>

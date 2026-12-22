@@ -46,6 +46,7 @@ public static class DependencyInjection
         services.AddScoped<ISchedulingService, SchedulingService>();
         services.AddScoped<IClinicianFacilityService, ClinicianFacilityService>();
         services.AddScoped<ICreateDoctorService, CreateDoctorService>();
+        services.AddScoped<IDoctorAppointmentService, DoctorAppointmentService>();
         services.AddScoped<ICreateNurseService, CreateNurseService>();
         services.AddScoped<ICreateAdministratorService, CreateAdministratorService>();
         services.AddScoped<IUserDirectoryService, UserDirectoryService>();

@@ -319,6 +319,12 @@ The real-model rerun used a ready FastAPI instance at `http://127.0.0.1:8000` an
 
 **Manual verification pending.** Time the active and terminal polling behavior and inspect the referral and pending browser states. Acceptance, rejection, and request-another-slot remain separate Task 3.3 checks.
 
+### Standalone UTC-minute inference fixtures
+
+Four Infrastructure clients implement `IClinicalInferenceClient` for isolated synthetic use: `FollowupInferenceClient`, `LabInferenceClient`, `ImmunizationInferenceClient`, and `ConsultantInferenceClient`. Each returns fixed synthetic model metadata and takes its score from the current UTC minute, from 0 to 59. The live triage dependency still resolves to `PythonInferenceClient`.
+
+**Developer verification.** Using synthetic input and a fixed `TimeProvider`, call each client at 03:15 UTC and 04:56 UTC. Expect scores of 15 and 56 and fixed metadata. Check the hour rollover from 59 to 0 and verify that a cancelled token produces no result. Source reviewed. Build and runtime verification are pending.
+
 ### Normal Development browser run
 
 The normal portal at `http://localhost:5173` and its Development API at `https://localhost:7021` were verified with synthetic records in the existing local `HospitalManagementDB` on port 5432. The database already had all 12 migrations through `20261213044705_ConfirmAppointmentProposal`. The API uses the ignored local `backend/src/HospitalManagement.API/appsettings.Development.json`, with `Triage:Enabled=true`, `Triage:SyntheticFixture=true`, model `patient-triage-rf` version `1.0.0`, and the existing synthetic emergency policy and wording tied to a dedicated synthetic symptom. `PythonService:BaseUrl` is `http://127.0.0.1:8000` and `PythonService:TimeoutSeconds` is 5. `AppointmentProposals` uses a 60-minute lifetime and a 45-minute Consultation requiring a nurse and Consultation room. The existing portal settings supply a 24-hour minimum lead time and 90-day booking window. A synthetic facility and its availability were provisioned through the existing scheduling service.
@@ -703,6 +709,16 @@ Unknown and unowned appointments both return HTTP 404. Repeating cancellation re
 5. Book the released slots for another appointment. Use a debugger and disposable fixture data to check rollback before commit. Submit concurrent cancellation and acceptance requests for overlapping resources and verify the final appointment and availability states.
 
 Build, database checks, and browser verification are pending developer execution.
+
+## Doctor dashboard upcoming appointments
+
+The Doctor dashboard lists future confirmed patient-request bookings assigned to the signed-in doctor. Each item shows the patient's name, visit type, start and end, facility, and room. Dates and times use the facility's time zone with a UTC fallback. The dashboard supports refresh, pagination, and loading, empty, and retry states.
+
+`GET /api/doctors/me/appointments/upcoming?page=1` requires an active Doctor account and derives the doctor profile from the authenticated account ID. The response contains `items`, `page`, and `hasMore`, with up to 25 bookings per page ordered by start time and appointment ID. The query reads existing appointment and resource data. No migration is required.
+
+**Backend build.** The Release solution build passed with 8 warnings and 0 errors after the LINQ query cutoff parameter was renamed. Frontend build and runtime verification remain pending.
+
+**Developer verification.** Sign in as Doctor A with a future confirmed patient booking and check the displayed name, times, visit type, facility, and room. Sign in as Doctor B and verify Doctor A's booking is absent, including after an account switch. Call the endpoint signed out and as a Patient and expect 401 and 403, respectively. Check that past, cancelled, unconfirmed, and doctorless bookings are absent. Accept a pending proposal for Doctor A and verify it appears on refresh. Cancel that booking if eligible and verify it disappears. With more than 25 future bookings, check ordering and pagination. Check loading, empty, retry, and mobile states.
 
 ## Current developer verification
 

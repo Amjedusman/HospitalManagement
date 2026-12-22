@@ -37,6 +37,7 @@ export const API_ENDPOINTS = {
 
   doctors: {
     register: `${API_PREFIX}/doctors`,
+    upcomingAppointments: `${API_PREFIX}/doctors/me/appointments/upcoming`,
   },
 
   nurses: {
