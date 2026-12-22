@@ -437,41 +437,11 @@ A developer-reported submission exceeded the browser's 15-second limit and reach
 - Migration `20261212120000_AddSchedulingFoundation` adds operating policy and assignment tables, nullable facility zone, availability facility, and appointment nurse columns, and supporting keys and indexes. It preserves legacy rows. An unscoped clinician Available row gives no positive location coverage. Existing Booked and applicable Blocked rows still protect their periods.
 - Guarded staging takes a shared facility policy lock and sorted PostgreSQL transaction locks for the patient and selected resources before fresh reads. EF verifies the exact staged appointment and current transaction at save and commit. A failed scheduling write clears tracking in its dedicated scope and retires that scope for writes. Future callers must stage and save through the existing Unit of Work. They must keep appointment and related workflow writes together in that transaction. HTTP, frontend, and triage contracts are unchanged.
 
-### Operator provisioning
+### Administrator availability seeding
 
-The one-shot command uses the deployment's existing configuration and database access. Use `ConnectionStrings__HospitalManagementConnection` or the project's configured secret source. Keep credentials outside the input file. The command starts no web listener and does not apply migrations. Provision existing facility, room, doctor, and nurse records by ID. An operator can configure a facility baseline, add assignments and periods, or add a dated override. Equivalent replay is a no-op. A conflicting definition, unsupported property such as assignment removal, invalid reference, or a closure that would invalidate an active appointment fails the batch. An omitted entry never deletes data.
+Open Administrator Facility Management, select a facility, and choose **Seed Availability**. Register or assign clinicians and provision active rooms at the facility first. Seeding adds missing weekday slots over the configured UTC booking horizon and preserves existing availability and bookings.
 
-The project and migration do not generate a scheduling JSON file. For a manual import, copy the example JSON below into a file you create, such as `%TEMP%\cap-scheduling.json`. Replace every sample ID with the corresponding existing record in your disposable target database and choose the facility's actual hours, assignments, and availability.
-
-From `backend` in Command Prompt, change to the API project directory so the command can resolve both the Release DLL and the API's local configuration. Point `ConnectionStrings__HospitalManagementConnection` at the disposable PostgreSQL database before running the import.
-
-```cmd
-cd src\HospitalManagement.API
-dotnet .\bin\Release\net10.0\HospitalManagement.API.dll scheduling import "%TEMP%\cap-scheduling.json"
-```
-
-Use facility-local minutes after midnight for weekly and dated hours. For example, 540 is 09:00 and 1440 is the exclusive end of the local date. Split overnight openings at local midnight. Dated overrides replace the entire local day. An empty interval array closes it. Availability timestamps need seconds and an explicit UTC offset or `Z`. Up to six fractional digits are accepted.
-
-```json
-{
-  "facilities": [
-    {
-      "facilityId": "11111111-1111-1111-1111-111111111111",
-      "timeZoneId": "Asia/Kolkata",
-      "weeklyHours": [{ "day": "Tuesday", "startMinute": 480, "endMinute": 1080 }],
-      "supportedVisitTypes": ["Consultation"],
-      "overrides": [{ "date": "2027-01-26", "intervals": [] }],
-      "doctorIds": ["22222222-2222-2222-2222-222222222222"],
-      "nurseIds": ["33333333-3333-3333-3333-333333333333"],
-      "availability": [
-        { "resourceType": "Doctor", "resourceId": "22222222-2222-2222-2222-222222222222", "start": "2027-01-05T09:00:00+05:30", "end": "2027-01-05T12:00:00+05:30" },
-        { "resourceType": "Nurse", "resourceId": "33333333-3333-3333-3333-333333333333", "start": "2027-01-05T09:00:00+05:30", "end": "2027-01-05T12:00:00+05:30" },
-        { "resourceType": "Room", "resourceId": "44444444-4444-4444-4444-444444444444", "start": "2027-01-05T09:00:00+05:30", "end": "2027-01-05T12:00:00+05:30" }
-      ]
-    }
-  ]
-}
-```
+The command-line importer was removed. The backend Release build passed with 8 warnings and 0 errors. Browser and database verification of seeding remain pending.
 
 ### Developer verification checklist
 
@@ -485,14 +455,14 @@ Use facility-local minutes after midnight for weekly and dated hours. For exampl
    ```
 
 2. Review the schema before and after migration. Existing appointments and availability rows must remain intact. Confirm the new constraints and indexes, and that historical rows can retain null nurse or clinician facility values.
-3. Import the sample after replacing IDs and dates. Replay it and compare persisted rows. Exact replay must add no rows. Try a bad reference, an offsetless timestamp, an explicit removal, a conflicting duplicate, and a mixed batch with one invalid item. Each failed batch must leave earlier records intact. Try closing a date containing an active appointment. The import must reject the closure. Confirm the command exits without a web listener. Confirm no scheduling HTTP route is available to anonymous, Patient, or workforce callers.
+3. As an Administrator, seed a facility with an assigned clinician or active room. Confirm the response reports created and skipped slots. Repeat on the same UTC day with unchanged resources and check that no duplicate rows are created. Verify that anonymous and non-Administrator callers cannot seed availability.
 4. With a debugger and disposable fixture data, check a full opening, the exact closing boundary, a one-minute overrun, a holiday closure, a shortened override, and a visit crossing midnight. Use fixed dates around New York spring-forward and fall-back transitions when checking historical facility-hours behavior. The visit must be covered over every instant. Different server and facility time zones must not change the result.
 5. Check assigned and unassigned clinicians, an assignment without local availability, an inactive or wrong-facility room, and a required nurse or room without coverage. Check unsuitable specialty and facility visit type. Verify that missing equipment returns `UnsupportedRequiredResource`. Verify that a known booking conflict returns `ReservationConflict`. Check a gap in coverage, booked or blocked legacy data, an overlapping active patient appointment, and adjacent appointments. Scheduled and Confirmed block overlap. Cancelled, Completed, and NoShow do not.
 6. Run concurrent guarded attempts in independent scopes. Hold the first after save and before commit. With a shared doctor, nurse, room, or patient, the second must wait and fail after a fresh read. With independent resources at one facility, both must succeed. If a resource becomes unavailable after the read-only lookup, guarded staging must reject the candidate and leave no partial appointment.
 7. Save a staged fixture appointment and roll back. A fresh scope must not find the appointment by ID. Attempt another save from the retired scope and expect rejection. Try moving a staged appointment to a different EF transaction or changing its interval after validation. Both saves must fail. Retry after a known rollback only from a fresh scope and transaction.
 8. To check ambiguous commit recovery, record the stable appointment ID before commit and interrupt the database connection around commit in a disposable setup. Treat the outcome as unknown. Once the original transaction has resolved, query by that ID in a fresh scope. If present, reconcile it as committed. If absent and rollback is established, a later authorized retry must re-run validation in a clean transaction. Do not automatically retry an unresolved commit.
 
-**Limitations.** Availability can be guaranteed only for cooperating writers using the transaction protocol. The importer is additive. Equipment inventory, appointment confirmation, a schedule-management UI, and operator roles are outside Task 3.1.
+**Limitations.** Availability can be guaranteed only for cooperating writers using the transaction protocol. Equipment inventory, appointment confirmation, a schedule-management UI, and operator roles are outside Task 3.1.
 
 ### Visit-type scheduling and confirmation
 
@@ -515,9 +485,9 @@ Merge this section into the local Development settings. The configuration binder
 }
 ```
 
-Every submission requires a facility. Consultation, FollowUp, and Procedure require a department and allow a doctor preference. The wizard sends `preferredDoctorId: null` for **No preference**. A supplied preference must identify an active doctor assigned to that facility and department. Every proposal for those three visit types assigns an eligible doctor. Candidate search includes all eligible doctors in that department and ranks the preference under the existing date, time-period, and urgency rules. Lab and Immunization ignore those preferences. Provision active matching rooms at the selected facility, assign active clinicians where required, and seed matching availability through Administrator Facility Management or the existing scheduling import. Routine Consultation and Procedure need two contiguous 30-minute rows for each required resource. Soon and Urgent retain their 30-minute duration. Rooms with unsupported mandatory equipment are ineligible.
+Every submission requires a facility. Consultation, FollowUp, and Procedure require a department and allow a doctor preference. The wizard sends `preferredDoctorId: null` for **No preference**. A supplied preference must identify an active doctor assigned to that facility and department. Every proposal for those three visit types assigns an eligible doctor. Candidate search includes all eligible doctors in that department and ranks the preference under the existing date, time-period, and urgency rules. Lab and Immunization ignore those preferences. Provision active matching rooms at the selected facility, assign active clinicians where required, and seed matching availability through Administrator Facility Management. Routine Consultation and Procedure need two contiguous 30-minute rows for each required resource. Soon and Urgent retain their 30-minute duration. Rooms with unsupported mandatory equipment are ineligible.
 
-Before seeding, open Administrator Facility Management and verify that its room list contains active rows with the exact types in the policy. If a type is missing, provision a room at that facility in the Development data. A room fixture can use `new Room(facilityId, name, RoomType.Laboratory, capacity: 1)` with the corresponding enum for each type. The availability seed and scheduling import use existing rooms. Assign clinicians to the facility before seeding.
+Before seeding, open Administrator Facility Management and verify that its room list contains active rows with the exact types in the policy. If a type is missing, provision a room at that facility in the Development data. A room fixture can use `new Room(facilityId, name, RoomType.Laboratory, capacity: 1)` with the corresponding enum for each type. Availability seeding uses existing rooms. Assign clinicians to the facility before seeding.
 
 Migration `20261216120000_SupportDoctorOptionalAppointments` makes the appointment doctor ID nullable and adds a visit type column. New confirmations store their visit type. Doctorless offers and appointments use actual room and applicable nurse conflicts and locks. Their patient-facing details display **Not assigned**. The migration preserves existing rows and guards rollback while doctorless rows exist.
 

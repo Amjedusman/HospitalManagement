@@ -3,7 +3,6 @@ using System.Security.Claims;
 using System.Text;
 
 using HospitalManagement.API.Errors;
-using HospitalManagement.API.Scheduling;
 using HospitalManagement.Application;
 using HospitalManagement.Application.Features.AppointmentRequests;
 using HospitalManagement.Application.Abstractions.Persistence.Repositories;
@@ -15,12 +14,6 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.Extensions.DependencyInjection;
 
 using Scalar.AspNetCore;
-
-if (args.Length > 0 && args[0] == "scheduling")
-{
-    Environment.ExitCode = await SchedulingImport.RunAsync(args);
-    return;
-}
 
 var builder = WebApplication.CreateBuilder(args);
 
